@@ -1,7 +1,6 @@
-// 値動きグラフ(株の人気度推移 / ユーザーの収支推移)
+// 値動きグラフ(株価の推移 / ユーザーの収支推移)
 (function () {
   const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-  const OTHER = "#9ca3af";
   const TEXT = "#1d2330", MUTED = "#6b7280", GRID = "#eceef2";
   const MAX_SERIES = 8;
 
@@ -39,25 +38,6 @@
       ctx.restore();
     },
   };
-
-  function buildShare(state) {
-    const h = state.history;
-    // 現在の人気度順に上位を選び、残りは「その他」にまとめる
-    const ranked = state.stocks.filter((s) => h.some((p) => p.shares[s.id] > 0));
-    let shown = ranked, rest = [];
-    if (ranked.length > MAX_SERIES) { shown = ranked.slice(0, MAX_SERIES - 1); rest = ranked.slice(MAX_SERIES - 1); }
-    // 色は順位ではなく登録順で割り当て(順位が入れ替わっても色が変わらないように)
-    const byCreated = [...shown].sort((a, b) => a.createdAt - b.createdAt);
-    const datasets = byCreated.map((s, i) => ({
-      label: s.name, data: h.map((p) => p.shares[s.id] || 0), borderColor: PALETTE[i], backgroundColor: PALETTE[i],
-    }));
-    if (rest.length) datasets.push({
-      label: `その他(${rest.length})`, borderColor: OTHER, backgroundColor: OTHER, borderDash: [4, 3],
-      data: h.map((p) => rest.reduce((a, s) => a + (p.shares[s.id] || 0), 0)),
-    });
-    const note = rest.length ? `人気度の上位${shown.length}銘柄を表示し、残りは「その他」にまとめています。` : "";
-    return { datasets, note, yTitle: "人気度(占有率 %)", unit: "%", yMin: 0, yMax: 100, signed: false };
-  }
 
   function buildPrice(state) {
     const h = state.history;
@@ -97,7 +77,7 @@
       note.textContent = "まだ取引がありません。取引が行われるとグラフが表示されます。";
       return;
     }
-    const cfg = mode === "share" ? buildShare(state) : mode === "price" ? buildPrice(state) : buildPnl(state, me);
+    const cfg = mode === "price" ? buildPrice(state) : buildPnl(state, me);
     const n = state.tradeCount, pts = state.history.length;
     note.textContent = cfg.note + (pts < n ? ` 取引${n}件を${pts}点に間引いて表示しています。` : "");
 

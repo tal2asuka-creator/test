@@ -26,7 +26,6 @@
   const priceOf = (issued) => BASE_PRICE + PRICE_STEP * issued;
   const buyCost = (issued, q) => q * priceOf(issued) + PRICE_STEP * q * (q - 1) / 2;
   const sellRevenue = (issued, q) => q * priceOf(issued) - PRICE_STEP * q * (q + 1) / 2;
-  const shareOf = (issued, total) => (total > 0 ? issued / total : 0);
 
   // 所持金で買える最大株数
   function maxBuyable(issued, cash) {
@@ -64,9 +63,9 @@
              cash: user.cash + amount, realized: (user.realized || 0) + pnl };
   }
 
-  // 取引履歴を最初から再生し、人気度・株価・収支の推移を作る
+  // 取引履歴を最初から再生し、株価・収支の推移を作る
   function buildHistory(tradesAsc, maxPoints = 300) {
-    const issued = {}; let total = 0;
+    const issued = {};
     const users = {}; // name -> { cash, holdings: {stock: qty} }
     const n = tradesAsc.length;
     const step = n > maxPoints ? n / maxPoints : 1;
@@ -80,18 +79,17 @@
       const u = users[key] || (users[key] = { cash: INITIAL_CASH, holdings: {} });
       const sign = t.side === "buy" ? 1 : -1;
       issued[t.stock] = (issued[t.stock] || 0) + sign * t.qty;
-      total += sign * t.qty;
       u.holdings[t.stock] = (u.holdings[t.stock] || 0) + sign * t.qty;
       u.cash += t.side === "buy" ? -t.amount : t.amount;
       if (!pick.has(i)) return;
-      const shares = {}, prices = {}, totals = {};
-      for (const [sid, q] of Object.entries(issued)) { shares[sid] = shareOf(q, total) * 100; prices[sid] = priceOf(q); }
+      const prices = {}, totals = {};
+      for (const [sid, q] of Object.entries(issued)) prices[sid] = priceOf(q);
       for (const [name, uu] of Object.entries(users)) {
         let v = 0;
         for (const [sid, q] of Object.entries(uu.holdings)) v += q * priceOf(issued[sid] || 0);
         totals[name] = uu.cash + v - INITIAL_CASH;
       }
-      points.push({ time: t.time, index: i + 1, shares, prices, totals });
+      points.push({ time: t.time, index: i + 1, prices, totals });
     });
     return points;
   }
@@ -104,8 +102,10 @@
     const stocks = stocksArr.map((st) => {
       const issued = st.issued || 0;
       const price = priceOf(issued);
-      return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, issued, share: shareOf(issued, T), price, change: price - BASE_PRICE, marketCap: price * issued };
+      return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, issued, price, change: price - BASE_PRICE,
+               marketCap: price * issued, holders: [] };
     }).sort((a, b) => b.issued - a.issued || a.createdAt - b.createdAt);
+    const stockById = Object.fromEntries(stocks.map((s) => [s.id, s]));
     const priceMap = Object.fromEntries(stocks.map((s) => [s.id, s.price]));
 
     const users = usersArr.map((u) => {
@@ -115,7 +115,10 @@
         if (!h || h.qty <= 0 || !(sid in priceMap)) continue;
         const v = h.qty * priceMap[sid];
         cost += h.cost; value += v;
-        holdings.push({ stockId: sid, name: sid, qty: h.qty, cost: h.cost, value: v, unrealized: v - h.cost });
+        const st = stockById[sid];
+        const ratio = st.issued > 0 ? h.qty / st.issued : 0;
+        st.holders.push({ name: u.name, qty: h.qty, ratio });
+        holdings.push({ stockId: sid, name: sid, qty: h.qty, ratio, cost: h.cost, value: v, unrealized: v - h.cost });
       }
       holdings.sort((a, b) => b.value - a.value);
       const cash = u.cash ?? INITIAL_CASH;
@@ -124,6 +127,8 @@
                unrealized: value - cost, assets, total: assets - INITIAL_CASH, holdings };
     }).sort((a, b) => b.assets - a.assets || a.createdAt - b.createdAt);
 
+    // 持株比率: 各株の保有者を比率の高い順に
+    stocks.forEach((s) => s.holders.sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "ja")));
     return { totalIssued: T, stocks, users, trades: tradesAsc.slice(-50).reverse().map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user })),
              history: buildHistory(tradesAsc), tradeCount: tradesAsc.length };
   }

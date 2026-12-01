@@ -54,3 +54,14 @@ button.ghost { background: transparent; color: #fff; border-color: #6b7280; }
 .est { display: inline-block; margin-top: 3px; }
 .summary { grid-template-columns: repeat(2, 1fr); }
 [hidden] { display: none !important; }
+.holders { min-width: 220px; white-space: normal; }
+.hbar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: #eef1f6; }
+.hbar span { min-width: 2px; }
+.hbar .mine { background: #257de0; }
+.hbar .o1 { background: #9ca3af; }
+.hbar .o2 { background: #cbd2db; }
+.htext { font-size: 12px; margin-top: 3px; }
+.me-name { color: #1f5fb0; font-weight: 700; }
+.holders details { font-size: 12px; margin-top: 2px; }
+.holders summary { cursor: pointer; color: #2b5cd6; }
+table.mini td { padding: 3px 6px; font-size: 12px; }

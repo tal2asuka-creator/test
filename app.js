@@ -5,7 +5,6 @@ let state = null;
 let me = null; // ログイン中のユーザー名
 
 const fmt = (n, d = 0) => n.toLocaleString("ja-JP", { minimumFractionDigits: d, maximumFractionDigits: d });
-const pct = (r) => (r * 100).toFixed(2) + "%";
 const signed = (n, d = 0) => `<span class="${n > 0.0005 ? "pos" : n < -0.0005 ? "neg" : ""}">${n > 0 ? "+" : ""}${fmt(n, d)}pt</span>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -42,6 +41,25 @@ function estimateText(stock, qty) {
   return t;
 }
 
+// 持株比率の表示(積み上げバー + 上位3人 + 全員の内訳)
+function holdersHtml(s) {
+  if (!s.holders.length) return '<span class="muted">保有者なし</span>';
+  const pc = (r) => (r * 100).toFixed(1) + "%";
+  const bar = s.holders.map((h, i) =>
+    `<span class="${h.name === me ? "mine" : i % 2 ? "o2" : "o1"}" style="flex-grow:${h.qty}"
+       title="${esc(h.name)}: ${h.qty.toLocaleString()}株 (${pc(h.ratio)})"></span>`).join("");
+  const top = s.holders.slice(0, 3).map((h) =>
+    `<span class="${h.name === me ? "me-name" : ""}">${esc(h.name)} ${pc(h.ratio)}</span>`);
+  const rest = s.holders.slice(3);
+  if (rest.length) top.push(`<span class="muted">他${rest.length}人 ${pc(rest.reduce((a, h) => a + h.ratio, 0))}</span>`);
+  const list = s.holders.map((h, i) =>
+    `<tr class="${h.name === me ? "me-row" : ""}"><td>${i + 1}</td><td>${esc(h.name)}</td><td class="num">${h.qty.toLocaleString()}株</td><td class="num">${pc(h.ratio)}</td></tr>`).join("");
+  return `<div class="hbar">${bar}</div>
+    <div class="htext">${top.join(" · ")}</div>
+    <details data-id="${esc(s.id)}"><summary>全保有者(${s.holders.length}人)</summary>
+      <table class="mini"><tbody>${list}</tbody></table></details>`;
+}
+
 function render() {
   const u = myUser();
   $("#sessionCash").textContent = u ? `${fmt(u.cash)}pt` : "";
@@ -52,6 +70,7 @@ function render() {
   // 株テーブル(入力中の値は保持)
   $("#totalIssued").textContent = `発行株数合計 ${state.totalIssued.toLocaleString()}株 / ${state.stocks.length}銘柄`;
   const kept = {};
+  const opened = new Set([...document.querySelectorAll("#stockTable details[open]")].map((d) => d.dataset.id));
   document.querySelectorAll("#stockTable input[data-id]").forEach((i) => (kept[i.dataset.id] = i.value));
   $("#stockTable tbody").innerHTML = state.stocks.length ? state.stocks.map((s, i) => {
     const qty = Number(kept[s.id] ?? 1);
@@ -63,7 +82,7 @@ function render() {
       <td class="num"><strong>${fmt(s.price)}pt</strong></td>
       <td class="num">${signed(s.change)}</td>
       <td class="num">${s.issued.toLocaleString()}</td>
-      <td><div class="bar"><span style="width:${s.share * 100}%"></span><b>${pct(s.share)}</b></div></td>
+      <td class="holders">${holdersHtml(s)}</td>
       <td><div class="trade">
         <input type="number" min="1" step="1" value="${esc(kept[s.id] ?? 1)}" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>
         <button data-act="buy" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>購入</button>
@@ -74,6 +93,7 @@ function render() {
       </td>
     </tr>`;
   }).join("") : '<tr><td colspan="7" class="muted">まだ株がありません。ログインして新規登録してください。</td></tr>';
+  opened.forEach((id) => { const d = document.querySelector(`#stockTable details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 自分の収支
   if (u) {
@@ -87,8 +107,8 @@ function render() {
         <div><small>実現損益(売却済み)</small><strong>${signed(u.realized)}</strong></div>
         <div><small>含み損益</small><strong>${signed(u.unrealized)}</strong></div>
       </div>
-      ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
-        ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td>
+      ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>持株比率</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
+        ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
           <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(h.value)}</td><td class="num">${signed(h.unrealized)}</td></tr>`).join("")}
       </tbody></table>
       <p class="note">評価額は「現在の株価 × 保有株数」です。実際にまとめて売ると、売るごとに株価が下がるため評価額より少なくなります。</p>` : '<p class="muted">保有している株はありません</p>'}`;
