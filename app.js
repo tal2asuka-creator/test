@@ -91,7 +91,7 @@ function render() {
       <td class="num"><strong>${fmt(s.price)}pt</strong></td>
       <td class="num">${signedPct(s.dayPct)}</td>
       <td class="num">${signedPct(s.monthPct)}</td>
-      <td class="num">${signed(s.change)}</td>
+      <td class="num">${fmt(s.marketCap)}pt</td>
       <td class="num">${s.issued.toLocaleString()}</td>
       <td class="holders">${holdersHtml(s)}</td>
       <td><div class="trade">
