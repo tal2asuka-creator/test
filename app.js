@@ -118,7 +118,7 @@ function render() {
         <div><small>実現損益(売却済み)</small><strong>${signed(u.realized)}</strong></div>
         <div><small>含み損益</small><strong>${signed(u.unrealized)}</strong></div>
       </div>
-      <p class="note">元手 = 初期所持金 ${fmt(L.INITIAL_CASH)}pt + これまでに受け取った週末ボーナス ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
+      <p class="note">元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取った週末ボーナス ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
       ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>持株比率</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
         ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
           <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(h.value)}</td><td class="num">${signed(h.unrealized)}</td></tr>`).join("")}
@@ -154,7 +154,9 @@ $("#loginForm").addEventListener("submit", async (e) => {
   try {
     const r = act === "register" ? await backend.register(name, pw) : await backend.login(name, pw);
     $("#loginPw").value = "";
-    toast(act === "register" ? `「${r.name}」を登録しました。所持金 ${fmt(L.INITIAL_CASH)}pt からスタートです`
+    const startCash = () => myUser()?.cash ??
+      L.INITIAL_CASH + L.catchUpBonus(state?.users.length ? Math.min(...state.users.map((x) => x.createdAt)) : null, Date.now());
+    toast(act === "register" ? `「${r.name}」を登録しました。所持金 ${fmt(startCash())}pt からスタートです`
       : r.renamed ? `ログインしました(名前は「${r.name}」に変更されています)` : `「${r.name}」でログインしました`);
   } catch (err) { toast(err.message); }
   btns.forEach((b) => (b.disabled = false));

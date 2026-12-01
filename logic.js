@@ -46,6 +46,12 @@
     }
     return out;
   }
+  // 新規登録者への上乗せ: 最古参ユーザーがこれまでに受け取ったボーナスの合計
+  function catchUpBonus(oldestCreatedAt, now) {
+    if (oldestCreatedAt == null || oldestCreatedAt >= now) return 0;
+    return bonusTimesBetween(oldestCreatedAt, now).length * BONUS_AMOUNT;
+  }
+
   // 次回ボーナスの日(時刻は伏せる)
   function nextBonusDay(now) {
     let k = sundayKeyOf(now);
@@ -186,10 +192,11 @@
       holdings.sort((a, b) => b.value - a.value);
       const cash = applyBonus(u, now).cash;
       const bonusTotal = bonusTimesBetween(u.createdAt ?? now, now).length * BONUS_AMOUNT;
-      const principal = INITIAL_CASH + bonusTotal; // 元手 = 初期所持金 + 受け取ったボーナス
+      const startBonus = u.startBonus || 0;        // 登録時の上乗せ分
+      const principal = INITIAL_CASH + startBonus + bonusTotal; // 元手 = 初期資金 + 登録後に受け取ったボーナス
       const assets = cash + value;
       return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, realized: u.realized || 0, cost, value,
-               unrealized: value - cost, assets, bonusTotal, principal, total: assets - principal, holdings };
+               unrealized: value - cost, assets, startBonus, bonusTotal, principal, total: assets - principal, holdings };
     }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
 
     // 持株比率: 各株の保有者を比率の高い順に
@@ -216,7 +223,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { BONUS_AMOUNT, bonusTimesBetween, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
+  window.KabuLogic = { BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };
 })();

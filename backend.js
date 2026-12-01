@@ -15,7 +15,12 @@
       throw new Error(`パスワードは${L.MIN_PASSWORD}文字以上で入力してください`);
     return name;
   }
-  const newUserDoc = (extra) => ({ createdAt: Date.now(), cash: L.INITIAL_CASH, realized: 0, holdings: {}, ...extra });
+  // 新規ユーザー: 初期資金 = 100,000pt + 最古参ユーザーがこれまでに受け取ったボーナス
+  const newUserDoc = (oldestCreatedAt, extra) => {
+    const now = Date.now();
+    const startBonus = L.catchUpBonus(oldestCreatedAt, now);
+    return { createdAt: now, cash: L.INITIAL_CASH + startBonus, startBonus, realized: 0, holdings: {}, ...extra };
+  };
 
   // ---------- Firebase ----------
   function createFirebaseBackend(config) {
@@ -57,13 +62,15 @@
     // ログイン済みなのにユーザー情報がない場合(登録途中で失敗など)に作成
     async function ensureUserDoc(name) {
       const ref = db.collection("users").doc(name);
+      const oldest = await db.collection("users").orderBy("createdAt", "asc").limit(1).get();
+      const oldestCreatedAt = oldest.empty ? null : oldest.docs[0].data().createdAt;
       await db.runTransaction(async (t) => {
         const snap = await t.get(ref);
         if (snap.exists) {
           if (snap.data().uid !== auth.currentUser.uid) throw new Error("その名前は別のユーザーが使用しています");
           return;
         }
-        t.set(ref, newUserDoc({ uid: auth.currentUser.uid, authName: name }));
+        t.set(ref, newUserDoc(oldestCreatedAt, { uid: auth.currentUser.uid, authName: name }));
       });
     }
 
@@ -211,7 +218,8 @@
       async register(rawName, password) {
         const name = checkInput(rawName, password);
         if (db.users[name]) throw new Error("その名前はすでに登録されています。ログインしてください");
-        db.users[name] = newUserDoc({ uid: "local-" + Math.random().toString(36).slice(2, 12), authName: name,
+        const created = Object.values(db.users).map((u) => u.createdAt).filter((t) => t != null);
+        db.users[name] = newUserDoc(created.length ? Math.min(...created) : null, { uid: "local-" + Math.random().toString(36).slice(2, 12), authName: name,
                                       pw: await hashPw(name, password) }); save();
         setSession(name); return { name };
       },

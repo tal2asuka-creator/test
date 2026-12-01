@@ -6,10 +6,13 @@ service cloud.firestore {
     // ユーザー: 誰でも閲覧可。作成・更新・削除(名前変更時)はログイン中の本人のみ
     match /users/{name} {
       allow read: if true;
-      // 新規登録(所持金100000から) または 名前変更(旧名のデータを本人が引き継ぎ、旧名は同時に削除)
+      // 新規登録(所持金 = 100000 + 最古参ユーザーの受取ボーナス分の上乗せ) または 名前変更(旧名のデータを本人が引き継ぎ、旧名は同時に削除)
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
-        && ((request.resource.data.cash == 100000
+        && ((request.resource.data.cash == 100000 + request.resource.data.startBonus
+             && request.resource.data.startBonus is int
+             && request.resource.data.startBonus >= 0
+             && request.resource.data.startBonus % 30000 == 0
              && request.resource.data.realized == 0
              && request.resource.data.holdings.size() == 0)
           || (request.resource.data.renamedFrom is string
