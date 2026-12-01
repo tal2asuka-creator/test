@@ -6,6 +6,7 @@ let me = null; // ログイン中のユーザー名
 
 const fmt = (n, d = 0) => n.toLocaleString("ja-JP", { minimumFractionDigits: d, maximumFractionDigits: d });
 const signed = (n, d = 0) => `<span class="${n > 0.0005 ? "pos" : n < -0.0005 ? "neg" : ""}">${n > 0 ? "+" : ""}${fmt(n, d)}pt</span>`;
+const signedPct = (n) => `<span class="${n > 0.005 ? "pos" : n < -0.005 ? "neg" : ""}">${n > 0.005 ? "+" : ""}${n.toFixed(2)}%</span>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function toast(msg) {
@@ -16,9 +17,14 @@ function toast(msg) {
 const myUser = () => state && me ? state.users.find((u) => u.name === me) : null;
 const drawChart = (force) => state && window.renderHistoryChart && window.renderHistoryChart(state, me, force);
 
+const pageOpenedAt = Date.now();
+let bonusSeen = 0;
 function onState(s, err) {
   if (err) { toast("データベースに接続できません: " + err.message); return; }
   state = s; render(); drawChart();
+  // ページを開いている間にボーナスが支給されたらお知らせ
+  const n = L.bonusTimesBetween(pageOpenedAt, s.now).length;
+  if (n > bonusSeen) { bonusSeen = n; toast(`週末ボーナス ${fmt(L.BONUS_AMOUNT)}pt が全員に支給されました!`); }
 }
 
 function onSession(name) {
@@ -26,6 +32,7 @@ function onSession(name) {
   $("#loginForm").hidden = !!me;
   $("#sessionBox").hidden = !me;
   $("#renameForm").hidden = true;
+  $("#helpText").hidden = !!me; // ログイン後は説明文を隠す
   $("#sessionName").textContent = me || "";
   if (state) { render(); drawChart(true); }
 }
@@ -62,6 +69,8 @@ function holdersHtml(s) {
 
 function render() {
   const u = myUser();
+  const nb = state.nextBonus;
+  $("#nextBonus").textContent = `次回: ${nb.today ? "今日" : `${nb.month}/${nb.date}`}(日)のどこか`;
   $("#sessionCash").textContent = u ? `${fmt(u.cash)}pt` : "";
   $("#stockForm button").disabled = !me;
   $("#stockName").placeholder = me ? "新しい株の名前" : "ログインすると株を登録できます";
@@ -78,8 +87,10 @@ function render() {
     return `
     <tr>
       <td>${i + 1}</td>
-      <td><strong>${esc(s.name)}</strong>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
+      <td><strong class="stock-link" data-stock-link="${esc(s.id)}" title="この株のグラフを表示">${esc(s.name)}</strong>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
       <td class="num"><strong>${fmt(s.price)}pt</strong></td>
+      <td class="num">${signedPct(s.dayPct)}</td>
+      <td class="num">${signedPct(s.monthPct)}</td>
       <td class="num">${signed(s.change)}</td>
       <td class="num">${s.issued.toLocaleString()}</td>
       <td class="holders">${holdersHtml(s)}</td>
@@ -92,7 +103,7 @@ function render() {
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>
     </tr>`;
-  }).join("") : '<tr><td colspan="7" class="muted">まだ株がありません。ログインして新規登録してください。</td></tr>';
+  }).join("") : '<tr><td colspan="9" class="muted">まだ株がありません。ログインして新規登録してください。</td></tr>';
   opened.forEach((id) => { const d = document.querySelector(`#stockTable details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 自分の収支
@@ -101,12 +112,13 @@ function render() {
     $("#myPanel").innerHTML = `
       <div class="summary">
         <div><small>総資産(所持金+保有株)</small><strong>${fmt(u.assets)}pt</strong></div>
-        <div><small>収支(初期所持金 ${fmt(L.INITIAL_CASH)}pt から)</small><strong>${signed(u.total)}</strong></div>
+        <div><small>収支(元手 ${fmt(u.principal)}pt から)</small><strong>${signed(u.total)}</strong></div>
         <div><small>所持金</small><strong>${fmt(u.cash)}pt</strong></div>
         <div><small>保有株の評価額</small><strong>${fmt(u.value)}pt</strong></div>
         <div><small>実現損益(売却済み)</small><strong>${signed(u.realized)}</strong></div>
         <div><small>含み損益</small><strong>${signed(u.unrealized)}</strong></div>
       </div>
+      <p class="note">元手 = 初期所持金 ${fmt(L.INITIAL_CASH)}pt + これまでに受け取った週末ボーナス ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
       ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>持株比率</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
         ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
           <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(h.value)}</td><td class="num">${signed(h.unrealized)}</td></tr>`).join("")}
@@ -126,6 +138,7 @@ function render() {
   // 取引履歴
   $("#tradeList").innerHTML = state.trades.length ? state.trades.map((t) => {
     const time = new Date(t.time).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>週末ボーナス</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
     return `<li><span class="muted">${time}</span> <b>${esc(t.user)}</b> が「${esc(t.stock)}」を ${t.qty}株
       ${t.side === "buy" ? "購入" : "売却"}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
   }).join("") : '<li class="muted">まだ取引はありません</li>';
@@ -185,6 +198,8 @@ $("#stockTable").addEventListener("input", (e) => {
 });
 
 $("#stockTable").addEventListener("click", async (e) => {
+  const link = e.target.closest("[data-stock-link]");
+  if (link && window.showStockChart) { window.showStockChart(link.dataset.stockLink); return; }
   const b = e.target.closest("button[data-act]");
   if (!b || b.disabled) return;
   const id = b.dataset.id;

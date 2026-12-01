@@ -84,6 +84,7 @@
         db.collection("trades").orderBy("time", "asc").onSnapshot((s) => {
           trades = s.docs.map((d) => d.data()); ready.trades = true; emit();
         }, onErr);
+        setInterval(emit, 30000); // ボーナス支給や前日比など、時間経過による変化を反映
       },
       onSession(cb) { sessionCb = cb; cb(current); },
 
@@ -169,10 +170,11 @@
           if (!u.exists) throw new Error("ユーザーが見つかりません");
           if (!s.exists) throw new Error("株が見つかりません");
           const ud = u.data();
-          const r = L.calcTrade(s.data(), ud, stockId, side, qty);
+          const bonus = L.applyBonus(ud, Date.now()); // 未反映の週次ボーナスを所持金に加える
+          const r = L.calcTrade(s.data(), { ...ud, cash: bonus.cash }, stockId, side, qty);
           const holdings = { ...(ud.holdings || {}), [stockId]: r.holding };
           t.update(stockRef, { issued: r.issued });
-          t.update(userRef, { holdings, cash: r.cash, realized: r.realized });
+          t.update(userRef, { holdings, cash: r.cash, realized: r.realized, bonusUntil: bonus.bonusUntil });
           t.set(db.collection("trades").doc(), { time: Date.now(), user, uid: auth.currentUser.uid, stock: stockId,
                                                  side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
           return r;
@@ -204,7 +206,7 @@
 
     return {
       mode: "local",
-      subscribe(cb) { listener = cb; emit(); },
+      subscribe(cb) { listener = cb; emit(); setInterval(emit, 30000); },
       onSession(cb) { sessionCb = cb; cb(current); },
       async register(rawName, password) {
         const name = checkInput(rawName, password);
@@ -245,8 +247,9 @@
         const u = db.users[current], s = db.stocks[stockId];
         if (!u) throw new Error("売買するにはログインしてください");
         if (!s) throw new Error("株が見つかりません");
-        const r = L.calcTrade(s, u, stockId, side, qty);
-        u.holdings[stockId] = r.holding; u.cash = r.cash; u.realized = r.realized; s.issued = r.issued;
+        const bonus = L.applyBonus(u, Date.now());
+        const r = L.calcTrade(s, { ...u, cash: bonus.cash }, stockId, side, qty);
+        u.holdings[stockId] = r.holding; u.cash = r.cash; u.realized = r.realized; u.bonusUntil = bonus.bonusUntil; s.issued = r.issued;
         db.trades.push({ time: Date.now(), user: current, uid: u.uid, stock: stockId, side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
         save(); return r;
       },

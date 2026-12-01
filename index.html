@@ -4,12 +4,12 @@
 <!-- ファイルを更新したら、下の ?v= の後ろの文字を変えると、各ブラウザが必ず新しいファイルを読み込みます -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-3">
+<title>人気株マーケット</title>
+<link rel="stylesheet" href="style.css?v=20261202-4">
 </head>
 <body>
 <header>
-  <h1>界隈市場</h1>
+  <h1>人気株マーケット</h1>
   <div class="me">
     <form id="loginForm" class="inline">
       <input id="loginName" maxlength="30" placeholder="名前" autocomplete="username" required>
@@ -31,6 +31,13 @@
   </div>
 </header>
 <div id="modeBanner"></div>
+<div id="helpText" class="infobar help">
+  初めて利用する人は、右上に名前とパスワード(6文字以上)を入力した状態で「新規登録」を押してください。2回目以降は同じ名前とパスワードで「ログイン」を押してください。
+</div>
+<div class="infobar bonus">
+  <strong>週末ボーナス:</strong> 毎週日曜日 0:00〜23:59 のランダムなタイミングで、全ユーザーの所持金に一斉に <strong>30,000pt</strong> が追加されます。
+  <span id="nextBonus"></span>
+</div>
 
 <main>
   <section class="card wide">
@@ -42,19 +49,36 @@
       </form>
     </div>
     <table id="stockTable">
-      <thead><tr><th>#</th><th>株</th><th>株価</th><th>初値比</th><th>発行株数</th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
+      <thead><tr><th>#</th><th>株</th><th>株価</th><th>前日比</th><th>1ヶ月前比</th><th>初値比</th><th>発行株数</th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="note">株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。持株比率 = その人の保有株数 ÷ その株の発行株数(青があなたの分)。</p>
+    <p class="note">株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。前日比・1ヶ月前比は24時間前・1ヶ月前の株価との比較です(その後に登録された株は初値100ptと比較)。株名を押すとその株のグラフを表示します。持株比率 = その人の保有株数 ÷ その株の発行株数(青があなたの分)。</p>
   </section>
 
   <section class="card wide">
-    <div class="head">
+    <div class="head" id="chartCard">
       <h2>値動きグラフ</h2>
       <div class="tabs" id="chartTabs">
         <button type="button" class="tab active" data-chart="price">株価</button>
         <button type="button" class="tab" data-chart="pnl">ユーザーの収支</button>
       </div>
+    </div>
+    <div class="chart-controls">
+      <div class="tabs" id="periodTabs">
+        <button type="button" class="tab" data-period="day">1日</button>
+        <button type="button" class="tab" data-period="week">1週間</button>
+        <button type="button" class="tab" data-period="month">1ヶ月</button>
+        <button type="button" class="tab" data-period="year">1年</button>
+        <button type="button" class="tab active" data-period="all">全期間</button>
+      </div>
+      <div class="period-nav">
+        <button type="button" class="navbtn" id="periodPrev" title="前の期間">◀</button>
+        <span id="periodLabel"></span>
+        <button type="button" class="navbtn" id="periodNext" title="次の期間">▶</button>
+      </div>
+      <label id="stockSelectWrap">銘柄:
+        <select id="stockSelect"><option value="">株価の上位8銘柄</option></select>
+      </label>
     </div>
     <div class="chart-box"><canvas id="historyChart"></canvas></div>
     <p class="note" id="chartNote"></p>
@@ -66,7 +90,7 @@
   </section>
 
   <section class="card">
-    <h2>ユーザーランキング(総資産)</h2>
+    <h2>ユーザーランキング(収支)</h2>
     <table id="userTable">
       <thead><tr><th>#</th><th>名前</th><th>総資産</th><th>収支</th></tr></thead>
       <tbody></tbody>
@@ -84,10 +108,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-3"></script>
-<script src="logic.js?v=20261202-3"></script>
-<script src="backend.js?v=20261202-3"></script>
-<script src="history-chart.js?v=20261202-3"></script>
-<script src="app.js?v=20261202-3"></script>
+<script src="firebase-config.js?v=20261202-4"></script>
+<script src="logic.js?v=20261202-4"></script>
+<script src="backend.js?v=20261202-4"></script>
+<script src="history-chart.js?v=20261202-4"></script>
+<script src="app.js?v=20261202-4"></script>
 </body>
 </html>

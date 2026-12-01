@@ -65,3 +65,15 @@ button.ghost { background: transparent; color: #fff; border-color: #6b7280; }
 .holders details { font-size: 12px; margin-top: 2px; }
 .holders summary { cursor: pointer; color: #2b5cd6; }
 table.mini td { padding: 3px 6px; font-size: 12px; }
+.infobar { padding: 8px 24px; font-size: 13px; border-bottom: 1px solid #e3e6ec; background: #fff; }
+.infobar.help { background: #eaf2ff; color: #1f3f7a; border-bottom-color: #c9dcfb; }
+.infobar.bonus { color: #374151; }
+#nextBonus { color: #6b7280; }
+.chart-controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 4px 0 10px; font-size: 14px; }
+.period-nav { display: flex; align-items: center; gap: 6px; }
+#periodLabel { min-width: 150px; text-align: center; font-weight: 600; }
+.navbtn { background: #fff; color: #1d2330; border-color: #cbd0d8; padding: 3px 9px; }
+.navbtn:disabled { opacity: .3; }
+.stock-link { cursor: pointer; }
+.stock-link:hover { text-decoration: underline; color: #2b5cd6; }
+.bonus-row { background: #fff8e6; }

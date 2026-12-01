@@ -14,6 +14,51 @@
   const MAX_QTY = 100000;
   const MAX_NAME = 30;
   const MIN_PASSWORD = 6;
+  const BONUS_AMOUNT = 30000;  // 毎週日曜日のボーナス
+  const JST = 9 * 3600e3, DAY = 86400e3;
+
+  // ---------- 週次ボーナス ----------
+  // 毎週日曜日(日本時間)0:00〜23:59 のうち、日付から決まる「ランダムな時刻」に全員へ支給。
+  // 時刻は日付だけで決まるので、サーバーなしでも全員の画面で同じ瞬間に支給される。
+  function hash32(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    h ^= h >>> 16; h = Math.imul(h, 0x45d9f3b) >>> 0; h ^= h >>> 16;
+    return h >>> 0;
+  }
+  // 日曜日(日本時間の日付を UTC 0時として表した値)→ その週のボーナス時刻
+  function bonusTimeOf(sundayKey) {
+    const d = new Date(sundayKey);
+    const key = `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
+    return sundayKey - JST + (hash32("kabu-bonus:" + key) % 86400) * 1000;
+  }
+  function sundayKeyOf(time) {
+    const d = new Date(time + JST);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - d.getUTCDay());
+  }
+  // a < 時刻 <= b のボーナス時刻の一覧
+  function bonusTimesBetween(a, b) {
+    const out = [];
+    if (!(b > a)) return out;
+    for (let k = sundayKeyOf(a); k - JST <= b; k += 7 * DAY) {
+      const t = bonusTimeOf(k);
+      if (t > a && t <= b) out.push(t);
+    }
+    return out;
+  }
+  // 次回ボーナスの日(時刻は伏せる)
+  function nextBonusDay(now) {
+    let k = sundayKeyOf(now);
+    if (bonusTimeOf(k) <= now) k += 7 * DAY;
+    const d = new Date(k);
+    return { month: d.getUTCMonth() + 1, date: d.getUTCDate(), today: k === sundayKeyOf(now) && new Date(now + JST).getUTCDay() === 0 };
+  }
+  // まだ反映していないボーナスを所持金に加える
+  function applyBonus(u, now) {
+    const from = u.bonusUntil ?? u.createdAt ?? now;
+    const n = bonusTimesBetween(from, now).length;
+    return { cash: (u.cash ?? INITIAL_CASH) + n * BONUS_AMOUNT, bonusUntil: Math.max(from, now) };
+  }
 
   function cleanName(v) {
     if (typeof v !== "string") return null;
@@ -63,16 +108,11 @@
              cash: user.cash + amount, realized: (user.realized || 0) + pnl };
   }
 
-  // 取引履歴を最初から再生し、株価・収支の推移を作る
-  function buildHistory(tradesAsc, maxPoints = 300) {
+  // 取引履歴を最初から再生し、取引ごとの株価・収支を記録する
+  // (収支はボーナスを除いた損益なので、ボーナスはここでは扱わなくてよい)
+  function buildHistory(tradesAsc) {
     const issued = {};
-    const users = {}; // name -> { cash, holdings: {stock: qty} }
-    const n = tradesAsc.length;
-    const step = n > maxPoints ? n / maxPoints : 1;
-    const pick = new Set();
-    for (let i = 0; i < n; i += step) pick.add(Math.floor(i));
-    if (n) pick.add(n - 1);
-
+    const users = {}; // key -> { cash, holdings: {stock: qty} }
     const points = [];
     tradesAsc.forEach((t, i) => {
       const key = t.uid || t.user; // 名前変更に備えてユーザーIDで集計
@@ -81,7 +121,6 @@
       issued[t.stock] = (issued[t.stock] || 0) + sign * t.qty;
       u.holdings[t.stock] = (u.holdings[t.stock] || 0) + sign * t.qty;
       u.cash += t.side === "buy" ? -t.amount : t.amount;
-      if (!pick.has(i)) return;
       const prices = {}, totals = {};
       for (const [sid, q] of Object.entries(issued)) prices[sid] = priceOf(q);
       for (const [name, uu] of Object.entries(users)) {
@@ -95,15 +134,39 @@
   }
 
   // 画面表示用の集計 (tradesAsc: 古い順の全取引)
-  function buildState(usersArr, stocksArr, tradesAsc) {
+  // 指定時刻の時点での各株の発行株数
+  function issuedAt(tradesAsc, times) {
+    const out = times.map(() => ({}));
+    const cur = {};
+    let ti = 0;
+    const order = times.map((t, i) => [t, i]).sort((a, b) => a[0] - b[0]);
+    for (const t of tradesAsc) {
+      while (ti < order.length && t.time > order[ti][0]) { out[order[ti][1]] = { ...cur }; ti++; }
+      cur[t.stock] = (cur[t.stock] || 0) + (t.side === "buy" ? t.qty : -t.qty);
+    }
+    for (; ti < order.length; ti++) out[order[ti][1]] = { ...cur };
+    return out;
+  }
+
+  function buildState(usersArr, stocksArr, tradesAsc, now = Date.now()) {
     // ユーザーID → 現在の名前(名前変更後も過去の取引・登録者を新しい名前で表示)
     const nameOfUid = Object.fromEntries(usersArr.filter((u) => u.uid).map((u) => [u.uid, u.name]));
     const T = stocksArr.reduce((s, st) => s + (st.issued || 0), 0);
+    // 前日比・1ヶ月前比の基準時刻
+    const dayAgo = now - DAY;
+    const m = new Date(now); m.setMonth(m.getMonth() - 1);
+    const monthAgo = m.getTime();
+    const [atDay, atMonth] = issuedAt(tradesAsc, [dayAgo, monthAgo]);
+    // 基準時刻にまだ上場していなければ初値と比べる
+    const refPrice = (st, at, time) => (st.createdAt > time ? BASE_PRICE : priceOf(at[st.id] || 0));
+    const pctChange = (p, ref) => (ref > 0 ? (p - ref) / ref * 100 : 0);
     const stocks = stocksArr.map((st) => {
       const issued = st.issued || 0;
       const price = priceOf(issued);
       return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, issued, price, change: price - BASE_PRICE,
-               marketCap: price * issued, holders: [] };
+               marketCap: price * issued, holders: [],
+               dayPct: pctChange(price, refPrice(st, atDay, dayAgo)),
+               monthPct: pctChange(price, refPrice(st, atMonth, monthAgo)) };
     }).sort((a, b) => b.issued - a.issued || a.createdAt - b.createdAt);
     const stockById = Object.fromEntries(stocks.map((s) => [s.id, s]));
     const priceMap = Object.fromEntries(stocks.map((s) => [s.id, s.price]));
@@ -121,16 +184,27 @@
         holdings.push({ stockId: sid, name: sid, qty: h.qty, ratio, cost: h.cost, value: v, unrealized: v - h.cost });
       }
       holdings.sort((a, b) => b.value - a.value);
-      const cash = u.cash ?? INITIAL_CASH;
+      const cash = applyBonus(u, now).cash;
+      const bonusTotal = bonusTimesBetween(u.createdAt ?? now, now).length * BONUS_AMOUNT;
+      const principal = INITIAL_CASH + bonusTotal; // 元手 = 初期所持金 + 受け取ったボーナス
       const assets = cash + value;
       return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, realized: u.realized || 0, cost, value,
-               unrealized: value - cost, assets, total: assets - INITIAL_CASH, holdings };
-    }).sort((a, b) => b.assets - a.assets || a.createdAt - b.createdAt);
+               unrealized: value - cost, assets, bonusTotal, principal, total: assets - principal, holdings };
+    }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
 
     // 持株比率: 各株の保有者を比率の高い順に
     stocks.forEach((s) => s.holders.sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "ja")));
-    return { totalIssued: T, stocks, users, trades: tradesAsc.slice(-50).reverse().map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user })),
-             history: buildHistory(tradesAsc), tradeCount: tradesAsc.length };
+    return { totalIssued: T, stocks, users, trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now))),
+             history: buildHistory(tradesAsc), tradeCount: tradesAsc.length, now,
+             nextBonus: nextBonusDay(now), firstTime: Math.min(now, ...stocksArr.map((s) => s.createdAt || now)) };
+  }
+
+  // 最近の取引(ボーナス支給も混ぜて新しい順に50件)
+  function recentEvents(tradesAsc, nameOfUid, now, firstUserAt) {
+    const trades = tradesAsc.slice(-50).map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user }));
+    const from = Math.max(firstUserAt, trades.length === 50 ? trades[0].time : now - 60 * DAY);
+    const bonuses = bonusTimesBetween(from, now).map((time) => ({ time, bonus: true, amount: BONUS_AMOUNT }));
+    return [...trades, ...bonuses].sort((a, b) => b.time - a.time).slice(0, 50);
   }
 
   // パスワード等のハッシュ(SHA-256, 16進)
@@ -142,7 +216,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
+  window.KabuLogic = { BONUS_AMOUNT, bonusTimesBetween, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };
 })();
