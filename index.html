@@ -41,7 +41,7 @@
       </form>
     </div>
     <table id="stockTable">
-      <thead><tr><th>#</th><th>株</th><th>株価</th><th>初値比</th><th>発行株数</th><th class="bar-col">人気度(占有率)</th><th>取引</th></tr></thead>
+      <thead><tr><th>#</th><th>株</th><th>株価</th><th>初値比</th><th>発行株数</th><th class="bar-col">占有率</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
     <p class="note">株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。人気度 = その株の発行株数 ÷ 全株の発行株数。</p>
@@ -52,7 +52,7 @@
       <h2>値動きグラフ</h2>
       <div class="tabs" id="chartTabs">
         <button type="button" class="tab active" data-chart="price">株価</button>
-        <button type="button" class="tab" data-chart="share">人気度</button>
+        <button type="button" class="tab" data-chart="share">占有率</button>
         <button type="button" class="tab" data-chart="pnl">ユーザーの収支</button>
       </div>
     </div>
