@@ -74,13 +74,13 @@
 
   function buildPnl(state, me) {
     const h = state.history;
-    const ranked = state.users.filter((u) => h.some((p) => u.name in p.totals));
+    const ranked = state.users.filter((u) => h.some((p) => u.key in p.totals));
     let shown = ranked.slice(0, MAX_SERIES);
     const meUser = ranked.find((u) => u.name === me);
     if (meUser && !shown.includes(meUser)) shown = [...shown.slice(0, MAX_SERIES - 1), meUser];
     const byCreated = [...shown].sort((a, b) => a.createdAt - b.createdAt);
     const datasets = byCreated.map((u, i) => ({
-      label: u.name, data: h.map((p) => (u.name in p.totals ? p.totals[u.name] : null)),
+      label: u.name, data: h.map((p) => (u.key in p.totals ? p.totals[u.key] : null)),
       borderColor: PALETTE[i], backgroundColor: PALETTE[i], borderWidth: u.name === me ? 3.5 : 2,
     }));
     const note = (ranked.length > shown.length ? `収支上位${shown.length}人${meUser ? "(とあなた)" : ""}を表示しています。` : "")

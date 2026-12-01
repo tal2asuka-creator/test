@@ -76,7 +76,8 @@
 
     const points = [];
     tradesAsc.forEach((t, i) => {
-      const u = users[t.user] || (users[t.user] = { cash: INITIAL_CASH, holdings: {} });
+      const key = t.uid || t.user; // 名前変更に備えてユーザーIDで集計
+      const u = users[key] || (users[key] = { cash: INITIAL_CASH, holdings: {} });
       const sign = t.side === "buy" ? 1 : -1;
       issued[t.stock] = (issued[t.stock] || 0) + sign * t.qty;
       total += sign * t.qty;
@@ -97,11 +98,13 @@
 
   // 画面表示用の集計 (tradesAsc: 古い順の全取引)
   function buildState(usersArr, stocksArr, tradesAsc) {
+    // ユーザーID → 現在の名前(名前変更後も過去の取引・登録者を新しい名前で表示)
+    const nameOfUid = Object.fromEntries(usersArr.filter((u) => u.uid).map((u) => [u.uid, u.name]));
     const T = stocksArr.reduce((s, st) => s + (st.issued || 0), 0);
     const stocks = stocksArr.map((st) => {
       const issued = st.issued || 0;
       const price = priceOf(issued);
-      return { ...st, issued, share: shareOf(issued, T), price, change: price - BASE_PRICE, marketCap: price * issued };
+      return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, issued, share: shareOf(issued, T), price, change: price - BASE_PRICE, marketCap: price * issued };
     }).sort((a, b) => b.issued - a.issued || a.createdAt - b.createdAt);
     const priceMap = Object.fromEntries(stocks.map((s) => [s.id, s.price]));
 
@@ -117,11 +120,11 @@
       holdings.sort((a, b) => b.value - a.value);
       const cash = u.cash ?? INITIAL_CASH;
       const assets = cash + value;
-      return { name: u.name, createdAt: u.createdAt, cash, realized: u.realized || 0, cost, value,
+      return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, realized: u.realized || 0, cost, value,
                unrealized: value - cost, assets, total: assets - INITIAL_CASH, holdings };
     }).sort((a, b) => b.assets - a.assets || a.createdAt - b.createdAt);
 
-    return { totalIssued: T, stocks, users, trades: tradesAsc.slice(-50).reverse(),
+    return { totalIssued: T, stocks, users, trades: tradesAsc.slice(-50).reverse().map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user })),
              history: buildHistory(tradesAsc), tradeCount: tradesAsc.length };
   }
 

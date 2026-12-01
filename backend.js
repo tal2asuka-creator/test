@@ -3,6 +3,7 @@
 //   subscribe(cb)            … データが変わるたびに cb(state)
 //   onSession(cb)            … ログイン状態が変わるたびに cb(ユーザー名 | null)
 //   register(name, password) / login(name, password) / logout()
+//   rename(newName)          … ログイン中のユーザー名を変更
 //   registerStock(name) / trade(stockId, side, qty)   … ログイン中のユーザーとして実行
 (function () {
   const L = window.KabuLogic;
@@ -20,12 +21,16 @@
   function createFirebaseBackend(config) {
     firebase.initializeApp(config);
     const db = firebase.firestore();
+    // セキュリティソフトや広告ブロッカー、社内ネットワーク等で通常の通信方式が遮られても
+    // つながるよう、遮られにくい通信方式(ロングポーリング)を使う
+    db.settings({ experimentalForceLongPolling: true });
     const auth = firebase.auth();
     let users = [], stocks = [], trades = [];
     const ready = { users: false, stocks: false, trades: false };
     let sessionCb = () => {}, current = null;
 
-    // ユーザー名 → ログイン用の内部メールアドレス(ユーザーには見えない)
+    // 登録時の名前 → ログイン用の内部メールアドレス(ユーザーには見えない)
+    // 名前を変更しても、ログインには登録時の名前(authName)由来のアドレスを使い続ける
     const emailOf = async (name) => `u${(await L.sha256("kabu:" + name)).slice(0, 40)}@kabu-market.example.com`;
 
     const authError = (e) => {
@@ -35,6 +40,9 @@
         return new Error("名前またはパスワードが違います");
       if (c === "auth/weak-password") return new Error(`パスワードは${L.MIN_PASSWORD}文字以上にしてください`);
       if (c === "auth/too-many-requests") return new Error("ログインの試行が多すぎます。しばらく待ってからお試しください");
+      if (c === "unavailable" || /offline/i.test(e?.message || ""))
+        return new Error("データベースに接続できません。インターネット接続を確認し、広告ブロック等の拡張機能を一時的に無効にしてお試しください");
+      if (c === "auth/network-request-failed") return new Error("ログインサーバーに接続できません。インターネット接続や拡張機能を確認してください");
       if (c === "auth/operation-not-allowed") return new Error("Firebase でメール/パスワード認証が有効になっていません(README参照)");
       return e;
     };
@@ -55,7 +63,7 @@
           if (snap.data().uid !== auth.currentUser.uid) throw new Error("その名前は別のユーザーが使用しています");
           return;
         }
-        t.set(ref, newUserDoc({ uid: auth.currentUser.uid }));
+        t.set(ref, newUserDoc({ uid: auth.currentUser.uid, authName: name }));
       });
     }
 
@@ -81,25 +89,63 @@
 
       async register(rawName, password) {
         const name = checkInput(rawName, password);
-        if ((await db.collection("users").doc(name).get()).exists)
-          throw new Error("その名前はすでに登録されています。ログインしてください");
+        let exists;
+        try { exists = (await db.collection("users").doc(name).get()).exists; } catch (e) { throw authError(e); }
+        if (exists) throw new Error("その名前はすでに登録されています。ログインしてください");
         try {
           const cred = await auth.createUserWithEmailAndPassword(await emailOf(name), password);
           await cred.user.updateProfile({ displayName: name });
-        } catch (e) { throw authError(e); }
-        await ensureUserDoc(name);
+        } catch (e) {
+          if (e && e.code === "auth/email-already-in-use")
+            throw new Error("その名前は以前に別のユーザーが登録に使ったため使えません。別の名前にしてください");
+          throw authError(e);
+        }
+        try { await ensureUserDoc(name); } catch (e) { throw authError(e); }
         current = name; sessionCb(name);
         return { name };
       },
       async login(rawName, password) {
         const name = checkInput(rawName, password);
-        try { await auth.signInWithEmailAndPassword(await emailOf(name), password); }
+        let authName = name;
+        try {
+          const snap = await db.collection("users").doc(name).get();
+          if (snap.exists && snap.data().authName) authName = snap.data().authName;
+        } catch (e) { throw authError(e); }
+        try { await auth.signInWithEmailAndPassword(await emailOf(authName), password); }
         catch (e) { throw authError(e); }
-        await ensureUserDoc(name);
-        current = name; sessionCb(name);
-        return { name };
+        let actual = name;
+        try {
+          // 名前変更前の名前でログインした場合は、現在の名前を探す
+          const q = await db.collection("users").where("uid", "==", auth.currentUser.uid).limit(1).get();
+          if (!q.empty) actual = q.docs[0].id;
+          else await ensureUserDoc(name);
+        } catch (e) { throw authError(e); }
+        current = actual; sessionCb(actual);
+        return { name: actual, renamed: actual !== name };
       },
       async logout() { await auth.signOut(); current = null; sessionCb(null); },
+
+      async rename(rawName) {
+        if (!current || !auth.currentUser) throw new Error("ログインしてください");
+        const name = L.cleanName(rawName);
+        if (!name) throw new Error(`名前は1〜${L.MAX_NAME}文字で入力してください(「/」は使えません)`);
+        if (name === current) throw new Error("今と同じ名前です");
+        const oldRef = db.collection("users").doc(current), newRef = db.collection("users").doc(name);
+        const oldName = current;
+        try {
+          await db.runTransaction(async (t) => {
+            const [o, n] = await Promise.all([t.get(oldRef), t.get(newRef)]);
+            if (!o.exists || o.data().uid !== auth.currentUser.uid) throw new Error("ユーザー情報が見つかりません");
+            if (n.exists) throw new Error("その名前はすでに使われています");
+            const d = o.data();
+            t.set(newRef, { ...d, authName: d.authName || oldName, renamedFrom: oldName });
+            t.delete(oldRef);
+          });
+        } catch (e) { throw authError(e); }
+        auth.currentUser.updateProfile({ displayName: name }).catch(() => {});
+        current = name; sessionCb(name);
+        return { name, oldName };
+      },
 
       async registerStock(rawName) {
         if (!current) throw new Error("株を登録するにはログインしてください");
@@ -108,7 +154,7 @@
         const ref = db.collection("stocks").doc(name);
         return db.runTransaction(async (t) => {
           if ((await t.get(ref)).exists) throw new Error("同じ名前の株がすでにあります");
-          t.set(ref, { creator: current, createdAt: Date.now(), issued: 0 });
+          t.set(ref, { creator: current, creatorUid: auth.currentUser.uid, createdAt: Date.now(), issued: 0 });
           return { id: name };
         });
       },
@@ -142,6 +188,10 @@
     let db = load() || { users: {}, stocks: {}, trades: [] };
     let listener = null, sessionCb = () => {};
     let current = (() => { try { return localStorage.getItem(SESSION) || null; } catch { return null; } })();
+    // 古いデモデータの移行: ユーザーIDを付与し、取引・株の登録者をユーザーIDで紐付け
+    for (const [name, u] of Object.entries(db.users)) if (!u.uid) u.uid = "local-" + Math.random().toString(36).slice(2, 12);
+    for (const t of db.trades) if (!t.uid && db.users[t.user]) t.uid = db.users[t.user].uid;
+    for (const st of Object.values(db.stocks)) if (!st.creatorUid && db.users[st.creator]) st.creatorUid = db.users[st.creator].uid;
     if (current && !db.users[current]) current = null;
 
     const emit = () => listener && listener(L.buildState(
@@ -159,22 +209,36 @@
       async register(rawName, password) {
         const name = checkInput(rawName, password);
         if (db.users[name]) throw new Error("その名前はすでに登録されています。ログインしてください");
-        db.users[name] = newUserDoc({ pw: await hashPw(name, password) }); save();
+        db.users[name] = newUserDoc({ uid: "local-" + Math.random().toString(36).slice(2, 12), authName: name,
+                                      pw: await hashPw(name, password) }); save();
         setSession(name); return { name };
       },
       async login(rawName, password) {
         const name = checkInput(rawName, password);
         const u = db.users[name];
-        if (!u || u.pw !== await hashPw(name, password)) throw new Error("名前またはパスワードが違います");
+        if (!u || u.pw !== await hashPw(u.authName || name, password)) throw new Error("名前またはパスワードが違います");
         setSession(name); return { name };
       },
       async logout() { setSession(null); },
+      async rename(rawName) {
+        const u = db.users[current];
+        if (!u) throw new Error("ログインしてください");
+        const name = L.cleanName(rawName);
+        if (!name) throw new Error(`名前は1〜${L.MAX_NAME}文字で入力してください(「/」は使えません)`);
+        if (name === current) throw new Error("今と同じ名前です");
+        if (db.users[name]) throw new Error("その名前はすでに使われています");
+        const oldName = current;
+        db.users[name] = { ...u, authName: u.authName || oldName };
+        delete db.users[oldName];
+        setSession(name); save();
+        return { name, oldName };
+      },
       async registerStock(rawName) {
         if (!current) throw new Error("株を登録するにはログインしてください");
         const name = L.cleanName(rawName);
         if (!name) throw new Error(`株の名前は1〜${L.MAX_NAME}文字で入力してください(「/」は使えません)`);
         if (db.stocks[name]) throw new Error("同じ名前の株がすでにあります");
-        db.stocks[name] = { creator: current, createdAt: Date.now(), issued: 0 }; save();
+        db.stocks[name] = { creator: current, creatorUid: db.users[current].uid, createdAt: Date.now(), issued: 0 }; save();
         return { id: name };
       },
       async trade(stockId, side, qty) {
@@ -183,7 +247,7 @@
         if (!s) throw new Error("株が見つかりません");
         const r = L.calcTrade(s, u, stockId, side, qty);
         u.holdings[stockId] = r.holding; u.cash = r.cash; u.realized = r.realized; s.issued = r.issued;
-        db.trades.push({ time: Date.now(), user: current, stock: stockId, side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
+        db.trades.push({ time: Date.now(), user: current, uid: u.uid, stock: stockId, side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
         save(); return r;
       },
     };

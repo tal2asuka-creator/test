@@ -26,6 +26,7 @@ function onSession(name) {
   me = name;
   $("#loginForm").hidden = !!me;
   $("#sessionBox").hidden = !me;
+  $("#renameForm").hidden = true;
   $("#sessionName").textContent = me || "";
   if (state) { render(); drawChart(true); }
 }
@@ -120,13 +121,30 @@ $("#loginForm").addEventListener("submit", async (e) => {
   try {
     const r = act === "register" ? await backend.register(name, pw) : await backend.login(name, pw);
     $("#loginPw").value = "";
-    toast(act === "register" ? `「${r.name}」を登録しました。所持金 ${fmt(L.INITIAL_CASH)}pt からスタートです` : `「${r.name}」でログインしました`);
+    toast(act === "register" ? `「${r.name}」を登録しました。所持金 ${fmt(L.INITIAL_CASH)}pt からスタートです`
+      : r.renamed ? `ログインしました(名前は「${r.name}」に変更されています)` : `「${r.name}」でログインしました`);
   } catch (err) { toast(err.message); }
   btns.forEach((b) => (b.disabled = false));
 });
 
 $("#logoutBtn").addEventListener("click", async () => {
   await backend.logout(); toast("ログアウトしました");
+});
+
+// 名前の変更
+$("#renameBtn").addEventListener("click", () => {
+  $("#sessionBox").hidden = true; $("#renameForm").hidden = false;
+  $("#renameInput").value = me || ""; $("#renameInput").focus(); $("#renameInput").select();
+});
+$("#renameCancel").addEventListener("click", () => { $("#renameForm").hidden = true; $("#sessionBox").hidden = !me; });
+$("#renameForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#renameForm button[type=submit]"); btn.disabled = true;
+  try {
+    const r = await backend.rename($("#renameInput").value);
+    toast(`名前を「${r.oldName}」から「${r.name}」に変更しました。次回からは新しい名前でログインしてください`);
+  } catch (err) { toast(err.message); }
+  btn.disabled = false;
 });
 
 $("#stockForm").addEventListener("submit", async (e) => {

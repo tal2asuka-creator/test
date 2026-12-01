@@ -19,8 +19,14 @@
     <div id="sessionBox" class="session" hidden>
       <span>ログイン中: <strong id="sessionName"></strong></span>
       <span class="cash">所持金 <strong id="sessionCash"></strong></span>
+      <button type="button" id="renameBtn" class="ghost">名前を変更</button>
       <button type="button" id="logoutBtn" class="ghost">ログアウト</button>
     </div>
+    <form id="renameForm" class="inline" hidden>
+      <input id="renameInput" maxlength="30" placeholder="新しい名前" required>
+      <button type="submit">変更</button>
+      <button type="button" id="renameCancel" class="ghost">キャンセル</button>
+    </form>
   </div>
 </header>
 <div id="modeBanner"></div>
