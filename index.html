@@ -3,20 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>界隈性獣市場</title>
+<title>人気株マーケット</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>界隈性獣市場</h1>
+  <h1>人気株マーケット</h1>
   <div class="me">
-    <label>あなた:
-      <select id="userSelect"><option value="">(ユーザーを選択)</option></select>
-    </label>
-    <form id="userForm" class="inline">
-      <input id="userName" maxlength="30" placeholder="名前を登録" required>
-      <button>登録</button>
+    <form id="loginForm" class="inline">
+      <input id="loginName" maxlength="30" placeholder="名前" autocomplete="username" required>
+      <input id="loginPw" type="password" placeholder="パスワード(6文字以上)" autocomplete="current-password" required>
+      <button type="submit" data-act="login">ログイン</button>
+      <button type="submit" data-act="register" class="ghost">新規登録</button>
     </form>
+    <div id="sessionBox" class="session" hidden>
+      <span>ログイン中: <strong id="sessionName"></strong></span>
+      <span class="cash">所持金 <strong id="sessionCash"></strong></span>
+      <button type="button" id="logoutBtn" class="ghost">ログアウト</button>
+    </div>
   </div>
 </header>
 <div id="modeBanner"></div>
@@ -24,24 +28,25 @@
 <main>
   <section class="card wide">
     <div class="head">
-      <h2>界隈民の性獣度 <small id="totalIssued"></small></h2>
+      <h2>株の一覧 <small id="totalIssued"></small></h2>
       <form id="stockForm" class="inline">
-        <input id="stockName" maxlength="30" placeholder="新しい界隈民の名前" required>
-        <button>界隈民を新規登録</button>
+        <input id="stockName" maxlength="30" placeholder="新しい株の名前" required>
+        <button>株を新規登録</button>
       </form>
     </div>
     <table id="stockTable">
-      <thead><tr><th>#</th><th>株</th><th>発行株数</th><th class="bar-col">人気度(占有率)</th><th>1株価格</th><th>取引</th></tr></thead>
+      <thead><tr><th>#</th><th>株</th><th>株価</th><th>初値比</th><th>発行株数</th><th class="bar-col">人気度(占有率)</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="note">1株価格 = 占有率 × 1000pt。取引は「取引前と取引後の占有率の平均」で計算した価格で約定します。</p>
+    <p class="note">株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。人気度 = その株の発行株数 ÷ 全株の発行株数。</p>
   </section>
 
   <section class="card wide">
     <div class="head">
       <h2>値動きグラフ</h2>
       <div class="tabs" id="chartTabs">
-        <button type="button" class="tab active" data-chart="share">株の人気度</button>
+        <button type="button" class="tab active" data-chart="price">株価</button>
+        <button type="button" class="tab" data-chart="share">人気度</button>
         <button type="button" class="tab" data-chart="pnl">ユーザーの収支</button>
       </div>
     </div>
@@ -51,13 +56,13 @@
 
   <section class="card">
     <h2>あなたの収支</h2>
-    <div id="myPanel" class="muted">ユーザーを選択すると表示されます</div>
+    <div id="myPanel" class="muted">ログインすると表示されます</div>
   </section>
 
   <section class="card">
-    <h2>ユーザーランキング</h2>
+    <h2>ユーザーランキング(総資産)</h2>
     <table id="userTable">
-      <thead><tr><th>#</th><th>名前</th><th>評価額</th><th>総収支</th></tr></thead>
+      <thead><tr><th>#</th><th>名前</th><th>総資産</th><th>収支</th></tr></thead>
       <tbody></tbody>
     </table>
   </section>
@@ -71,6 +76,7 @@
 <div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script src="logic.js"></script>

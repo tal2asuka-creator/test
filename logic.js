@@ -1,10 +1,20 @@
-// 共通ロジック(価格計算・集計)
+// 共通ロジック(株価計算・集計)
+//
+// 株価のしくみ(需要と供給で変動):
+//   株価 = 初値 100pt + 発行株数 × 1pt
+//   1株買われるごとに株価が1pt上がり、1株売られるごとに1pt下がる。
+//   まとめて買うときは1株ずつ値上がりしながら買うので、
+//   q株の購入代金 = 現在の株価 + (株価+1) + … + (株価+q-1)
+//   q株の売却代金 = (株価-1) + (株価-2) + … + (株価-q)
+//   買ってすぐ売ると収支はちょうど0になる(価格操作で得をできない)。
 (function () {
-  const PRICE_BASE = 1000; // 占有率100%のとき1株1000pt
-  const MAX_QTY = 1000000;
+  const INITIAL_CASH = 100000; // 初期所持金
+  const BASE_PRICE = 100;      // 初値
+  const PRICE_STEP = 1;        // 1株あたりの値動き
+  const MAX_QTY = 100000;
   const MAX_NAME = 30;
+  const MIN_PASSWORD = 6;
 
-  // 名前の整形と検証(Firestoreのドキュメント名に使えない文字も弾く)
   function cleanName(v) {
     if (typeof v !== "string") return null;
     const s = v.trim().replace(/\s+/g, " ");
@@ -13,82 +23,85 @@
     return s;
   }
 
+  const priceOf = (issued) => BASE_PRICE + PRICE_STEP * issued;
+  const buyCost = (issued, q) => q * priceOf(issued) + PRICE_STEP * q * (q - 1) / 2;
+  const sellRevenue = (issued, q) => q * priceOf(issued) - PRICE_STEP * q * (q + 1) / 2;
   const shareOf = (issued, total) => (total > 0 ? issued / total : 0);
 
-  // 取引計算: 取引前と取引後の占有率の平均で約定
-  // total: 全株の発行株数合計, stock: {issued}, holding: {qty, cost}
-  function calcTrade(total, stock, holding, side, qty) {
+  // 所持金で買える最大株数
+  function maxBuyable(issued, cash) {
+    const p = priceOf(issued), d = PRICE_STEP;
+    // q*p + d*q(q-1)/2 <= cash を q について解く
+    const a = d / 2, b = p - d / 2;
+    let q = Math.floor((-b + Math.sqrt(b * b + 4 * a * cash)) / (2 * a));
+    while (q > 0 && buyCost(issued, q) > cash) q--;
+    while (buyCost(issued, q + 1) <= cash) q++;
+    return Math.max(0, Math.min(q, MAX_QTY));
+  }
+
+  // 取引計算。stock: {issued}, user: {cash, realized, holdings}
+  function calcTrade(stock, user, stockId, side, qty) {
     if (side !== "buy" && side !== "sell") throw new Error("不正な取引です");
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY)
       throw new Error(`株数は1〜${MAX_QTY}の整数で入力してください`);
-    const h = { qty: holding?.qty || 0, cost: holding?.cost || 0 };
-    if (side === "sell" && h.qty < qty) throw new Error(`保有株数(${h.qty}株)を超えて売却できません`);
+    const h = { qty: user.holdings?.[stockId]?.qty || 0, cost: user.holdings?.[stockId]?.cost || 0 };
+    const s = stock.issued;
 
-    const before = shareOf(stock.issued, total);
-    const after = side === "buy"
-      ? shareOf(stock.issued + qty, total + qty)
-      : shareOf(stock.issued - qty, total - qty);
-    const price = ((before + after) / 2) * PRICE_BASE;
-    const amount = price * qty;
-
-    let pnl = null;
     if (side === "buy") {
+      const amount = buyCost(s, qty);
+      if (amount > user.cash)
+        throw new Error(`所持金が足りません(必要 ${amount.toLocaleString()}pt / 所持金 ${Math.floor(user.cash).toLocaleString()}pt、最大${maxBuyable(s, user.cash)}株まで購入可)`);
       h.qty += qty; h.cost += amount;
-      return { price, amount, pnl, holding: h, issued: stock.issued + qty, total: total + qty, realizedDelta: 0 };
+      return { amount, price: amount / qty, pnl: null, holding: h, issued: s + qty,
+               cash: user.cash - amount, realized: user.realized || 0 };
     }
-    const costPart = h.cost * (qty / h.qty); // 平均取得単価で原価を按分
-    pnl = amount - costPart;
+    if (h.qty < qty) throw new Error(`保有株数(${h.qty}株)を超えて売却できません`);
+    const amount = sellRevenue(s, qty);
+    const costPart = h.cost * (qty / h.qty); // 平均取得単価で按分
+    const pnl = amount - costPart;
     h.qty -= qty; h.cost = h.qty === 0 ? 0 : h.cost - costPart;
-    return { price, amount, pnl, holding: h, issued: stock.issued - qty, total: total - qty, realizedDelta: pnl };
+    return { amount, price: amount / qty, pnl, holding: h, issued: s - qty,
+             cash: user.cash + amount, realized: (user.realized || 0) + pnl };
   }
 
-  // 取引履歴を最初から再生して、人気度と各ユーザー収支の推移を作る
-  // tradesAsc: 古い順の全取引, maxPoints: グラフの最大点数(多いときは間引く)
+  // 取引履歴を最初から再生し、人気度・株価・収支の推移を作る
   function buildHistory(tradesAsc, maxPoints = 300) {
     const issued = {}; let total = 0;
-    const users = {}; // name -> { realized, holdings: { stock: {qty, cost} } }
+    const users = {}; // name -> { cash, holdings: {stock: qty} }
     const n = tradesAsc.length;
     const step = n > maxPoints ? n / maxPoints : 1;
     const pick = new Set();
     for (let i = 0; i < n; i += step) pick.add(Math.floor(i));
     if (n) pick.add(n - 1);
 
-    const points = []; // { time, index, shares: {stock: %}, totals: {user: pt} }
+    const points = [];
     tradesAsc.forEach((t, i) => {
-      const u = users[t.user] || (users[t.user] = { realized: 0, holdings: {} });
-      const h = u.holdings[t.stock] || (u.holdings[t.stock] = { qty: 0, cost: 0 });
-      if (t.side === "buy") {
-        issued[t.stock] = (issued[t.stock] || 0) + t.qty; total += t.qty;
-        h.qty += t.qty; h.cost += t.amount;
-      } else {
-        issued[t.stock] = (issued[t.stock] || 0) - t.qty; total -= t.qty;
-        const costPart = t.amount - (t.pnl || 0);
-        h.qty -= t.qty; h.cost = h.qty === 0 ? 0 : h.cost - costPart;
-        u.realized += t.pnl || 0;
-      }
+      const u = users[t.user] || (users[t.user] = { cash: INITIAL_CASH, holdings: {} });
+      const sign = t.side === "buy" ? 1 : -1;
+      issued[t.stock] = (issued[t.stock] || 0) + sign * t.qty;
+      total += sign * t.qty;
+      u.holdings[t.stock] = (u.holdings[t.stock] || 0) + sign * t.qty;
+      u.cash += t.side === "buy" ? -t.amount : t.amount;
       if (!pick.has(i)) return;
-      const shares = {}, totals = {};
-      for (const [sid, q] of Object.entries(issued)) shares[sid] = shareOf(q, total) * 100;
+      const shares = {}, prices = {}, totals = {};
+      for (const [sid, q] of Object.entries(issued)) { shares[sid] = shareOf(q, total) * 100; prices[sid] = priceOf(q); }
       for (const [name, uu] of Object.entries(users)) {
-        let v = 0, c = 0;
-        for (const [sid, hh] of Object.entries(uu.holdings)) {
-          v += hh.qty * shareOf(issued[sid] || 0, total) * PRICE_BASE; c += hh.cost;
-        }
-        totals[name] = uu.realized + v - c;
+        let v = 0;
+        for (const [sid, q] of Object.entries(uu.holdings)) v += q * priceOf(issued[sid] || 0);
+        totals[name] = uu.cash + v - INITIAL_CASH;
       }
-      points.push({ time: t.time, index: i + 1, shares, totals });
+      points.push({ time: t.time, index: i + 1, shares, prices, totals });
     });
     return points;
   }
 
   // 画面表示用の集計 (tradesAsc: 古い順の全取引)
   function buildState(usersArr, stocksArr, tradesAsc) {
-    const trades = tradesAsc.slice(-50).reverse();
-    const history = buildHistory(tradesAsc);
     const T = stocksArr.reduce((s, st) => s + (st.issued || 0), 0);
     const stocks = stocksArr.map((st) => {
-      const share = shareOf(st.issued || 0, T);
-      return { ...st, issued: st.issued || 0, share, price: share * PRICE_BASE };
+      const issued = st.issued || 0;
+      const price = priceOf(issued);
+      return { ...st, issued, share: shareOf(issued, T), price, change: price - BASE_PRICE, marketCap: price * issued };
     }).sort((a, b) => b.issued - a.issued || a.createdAt - b.createdAt);
     const priceMap = Object.fromEntries(stocks.map((s) => [s.id, s.price]));
 
@@ -102,13 +115,26 @@
         holdings.push({ stockId: sid, name: sid, qty: h.qty, cost: h.cost, value: v, unrealized: v - h.cost });
       }
       holdings.sort((a, b) => b.value - a.value);
-      const realized = u.realized || 0;
-      return { name: u.name, createdAt: u.createdAt, realized, cost, value,
-               unrealized: value - cost, total: realized + value - cost, holdings };
-    }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
+      const cash = u.cash ?? INITIAL_CASH;
+      const assets = cash + value;
+      return { name: u.name, createdAt: u.createdAt, cash, realized: u.realized || 0, cost, value,
+               unrealized: value - cost, assets, total: assets - INITIAL_CASH, holdings };
+    }).sort((a, b) => b.assets - a.assets || a.createdAt - b.createdAt);
 
-    return { totalIssued: T, stocks, users, trades, history, tradeCount: tradesAsc.length };
+    return { totalIssued: T, stocks, users, trades: tradesAsc.slice(-50).reverse(),
+             history: buildHistory(tradesAsc), tradeCount: tradesAsc.length };
   }
 
-  window.KabuLogic = { PRICE_BASE, MAX_QTY, MAX_NAME, cleanName, calcTrade, buildState, buildHistory };
+  // パスワード等のハッシュ(SHA-256, 16進)
+  async function sha256(text) {
+    if (window.crypto?.subtle) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
+  }
+
+  window.KabuLogic = { INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
+                       cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
+                       buildHistory, buildState, sha256 };
 })();

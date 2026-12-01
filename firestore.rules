@@ -1,23 +1,36 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // ログインなしで誰でも読み書きできる設定(削除は禁止)
+    function signedIn() { return request.auth != null; }
+
+    // ユーザー: 誰でも閲覧可。作成・更新はログイン中の本人のみ
     match /users/{name} {
       allow read: if true;
-      allow create: if request.resource.data.realized == 0
-                    && request.resource.data.holdings.size() == 0;
-      allow update: if true;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.cash == 100000
+        && request.resource.data.realized == 0
+        && request.resource.data.holdings.size() == 0;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.cash >= 0;
     }
+
+    // 株: 誰でも閲覧可。登録・売買による発行株数の変更はログインユーザーのみ
     match /stocks/{name} {
       allow read: if true;
-      allow create: if request.resource.data.issued == 0 && name.size() <= 30;
-      allow update: if request.resource.data.issued is int && request.resource.data.issued >= 0;
+      allow create: if signedIn() && request.resource.data.issued == 0 && name.size() <= 30;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued'])
+        && request.resource.data.issued is int
+        && request.resource.data.issued >= 0;
     }
+
+    // 取引履歴: 誰でも閲覧可。追加はログイン中の本人名義のみ。変更・削除は不可
     match /trades/{id} {
-      allow read, create: if true;
-    }
-    match /meta/global {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
     }
   }
 }

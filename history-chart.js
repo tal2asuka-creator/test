@@ -5,7 +5,7 @@
   const TEXT = "#1d2330", MUTED = "#6b7280", GRID = "#eceef2";
   const MAX_SERIES = 8;
 
-  let chart = null, mode = "share", lastKey = "", lastState = null, lastMe = "";
+  let chart = null, mode = "price", lastKey = "", lastState = null, lastMe = "";
 
   const timeLabel = (t) => new Date(t).toLocaleString("ja-JP",
     { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -56,7 +56,20 @@
       data: h.map((p) => rest.reduce((a, s) => a + (p.shares[s.id] || 0), 0)),
     });
     const note = rest.length ? `人気度の上位${shown.length}銘柄を表示し、残りは「その他」にまとめています。` : "";
-    return { datasets, note, yTitle: "人気度(占有率 %)", unit: "%", yMin: 0, yMax: 100 };
+    return { datasets, note, yTitle: "人気度(占有率 %)", unit: "%", yMin: 0, yMax: 100, signed: false };
+  }
+
+  function buildPrice(state) {
+    const h = state.history;
+    const ranked = [...state.stocks].filter((s) => h.some((p) => s.id in p.prices)).sort((a, b) => b.price - a.price);
+    const shown = ranked.slice(0, MAX_SERIES);
+    const byCreated = [...shown].sort((a, b) => a.createdAt - b.createdAt);
+    const datasets = byCreated.map((s, i) => ({
+      label: s.name, data: h.map((p) => (s.id in p.prices ? p.prices[s.id] : null)),
+      borderColor: PALETTE[i], backgroundColor: PALETTE[i],
+    }));
+    const note = (ranked.length > shown.length ? `株価の上位${shown.length}銘柄を表示しています。` : "") + "初値は100ptです。";
+    return { datasets, note, yTitle: "株価 (pt)", unit: "pt", signed: false };
   }
 
   function buildPnl(state, me) {
@@ -71,8 +84,8 @@
       borderColor: PALETTE[i], backgroundColor: PALETTE[i], borderWidth: u.name === me ? 3.5 : 2,
     }));
     const note = (ranked.length > shown.length ? `収支上位${shown.length}人${meUser ? "(とあなた)" : ""}を表示しています。` : "")
-      + "収支 = 実現損益 + 含み損益。太線があなたです。";
-    return { datasets, note, yTitle: "収支 (pt)", unit: "pt" };
+      + "収支 = 総資産(所持金+保有株の評価額) − 初期所持金。太線があなたです。";
+    return { datasets, note, yTitle: "収支 (pt)", unit: "pt", signed: true };
   }
 
   function draw(state, me) {
@@ -84,7 +97,7 @@
       note.textContent = "まだ取引がありません。取引が行われるとグラフが表示されます。";
       return;
     }
-    const cfg = mode === "share" ? buildShare(state) : buildPnl(state, me);
+    const cfg = mode === "share" ? buildShare(state) : mode === "price" ? buildPrice(state) : buildPnl(state, me);
     const n = state.tradeCount, pts = state.history.length;
     note.textContent = cfg.note + (pts < n ? ` 取引${n}件を${pts}点に間引いて表示しています。` : "");
 
@@ -109,7 +122,7 @@
             itemSort: (a, b) => b.parsed.y - a.parsed.y,
             callbacks: {
               title: (items) => `${items[0].label}(取引 #${state.history[items[0].dataIndex].index})`,
-              label: (c) => ` ${c.dataset.label}: ${c.parsed.y > 0 && cfg.unit === "pt" ? "+" : ""}${c.parsed.y.toLocaleString("ja-JP", { maximumFractionDigits: 1 })}${cfg.unit}`,
+              label: (c) => ` ${c.dataset.label}: ${c.parsed.y > 0 && cfg.signed ? "+" : ""}${c.parsed.y.toLocaleString("ja-JP", { maximumFractionDigits: cfg.unit === "%" ? 1 : 0 })}${cfg.unit}`,
             },
           },
         },
@@ -119,7 +132,7 @@
             min: cfg.yMin, max: cfg.yMax,
             title: { display: true, text: cfg.yTitle, color: MUTED },
             ticks: { color: MUTED },
-            grid: { color: (c) => (c.tick.value === 0 && cfg.unit === "pt" ? "#9ca3af" : GRID) },
+            grid: { color: (c) => (c.tick.value === 0 && cfg.signed ? "#9ca3af" : GRID) },
           },
         },
       },
