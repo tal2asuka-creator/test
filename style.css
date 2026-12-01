@@ -77,3 +77,6 @@ table.mini td { padding: 3px 6px; font-size: 12px; }
 .stock-link { cursor: pointer; }
 .stock-link:hover { text-decoration: underline; color: #2b5cd6; }
 .bonus-row { background: #fff8e6; }
+.rules-link { color: #fff; text-decoration: none; border: 1px solid #6b7280; border-radius: 6px; padding: 6px 12px; font-size: 14px; }
+.rules-link:hover { background: rgba(255,255,255,.1); }
+.infobar a { color: inherit; font-weight: 600; }

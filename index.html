@@ -5,12 +5,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-6">
+<link rel="stylesheet" href="style.css?v=20261202-7">
 </head>
 <body>
 <header>
   <h1>界隈市場</h1>
   <div class="me">
+    <a class="rules-link" href="rules.html">ルール説明</a>
     <form id="loginForm" class="inline">
       <input id="loginName" maxlength="30" placeholder="名前" autocomplete="username" required>
       <input id="loginPw" type="password" placeholder="パスワード(6文字以上)" autocomplete="current-password" required>
@@ -32,7 +33,7 @@
 </header>
 <div id="modeBanner"></div>
 <div id="helpText" class="infobar help">
-  初めて利用する人は、右上に名前とパスワード(6文字以上)を入力した状態で「新規登録」を押してください。2回目以降は同じ名前とパスワードで「ログイン」を押してください。
+  初めて利用する人は、右上に名前とパスワード(6文字以上)を入力した状態で「新規登録」を押してください。2回目以降は同じ名前とパスワードで「ログイン」を押してください。遊び方は<a href="rules.html">ルール説明</a>をご覧ください。
 </div>
 <div class="infobar bonus">
   <strong>週末ボーナス:</strong> 毎週日曜日 0:00〜23:59 のランダムなタイミングで、全ユーザーの所持金に一斉に <strong>30,000pt</strong> が追加されます。
@@ -109,10 +110,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-6"></script>
-<script src="logic.js?v=20261202-6"></script>
-<script src="backend.js?v=20261202-6"></script>
-<script src="history-chart.js?v=20261202-6"></script>
-<script src="app.js?v=20261202-6"></script>
+<script src="firebase-config.js?v=20261202-7"></script>
+<script src="logic.js?v=20261202-7"></script>
+<script src="backend.js?v=20261202-7"></script>
+<script src="history-chart.js?v=20261202-7"></script>
+<script src="app.js?v=20261202-7"></script>
 </body>
 </html>

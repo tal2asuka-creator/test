@@ -65,6 +65,7 @@ Firebase コンソールの Firestore で `users` `stocks` `trades` コレクシ
 ## ファイル構成
 
 - `index.html` … 画面
+- `rules.html` … ルール説明ページ(右上の「ルール説明」から開く。文章はこのファイルを直接編集)
 - `style.css` … デザイン
 - `app.js` … 画面の動作
 - `logic.js` … 株価計算・集計
