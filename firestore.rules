@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ログインなしで誰でも読み書きできる設定(削除は禁止)
+    match /users/{name} {
+      allow read: if true;
+      allow create: if request.resource.data.realized == 0
+                    && request.resource.data.holdings.size() == 0;
+      allow update: if true;
+    }
+    match /stocks/{name} {
+      allow read: if true;
+      allow create: if request.resource.data.issued == 0 && name.size() <= 30;
+      allow update: if request.resource.data.issued is int && request.resource.data.issued >= 0;
+    }
+    match /trades/{id} {
+      allow read, create: if true;
+    }
+    match /meta/global {
+      allow read, write: if true;
+    }
+  }
+}

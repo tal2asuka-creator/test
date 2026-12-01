@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人気株マーケット</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>人気株マーケット</h1>
+  <div class="me">
+    <label>あなた:
+      <select id="userSelect"><option value="">(ユーザーを選択)</option></select>
+    </label>
+    <form id="userForm" class="inline">
+      <input id="userName" maxlength="30" placeholder="名前を登録" required>
+      <button>登録</button>
+    </form>
+  </div>
+</header>
+<div id="modeBanner"></div>
+
+<main>
+  <section class="card wide">
+    <div class="head">
+      <h2>株の人気度 <small id="totalIssued"></small></h2>
+      <form id="stockForm" class="inline">
+        <input id="stockName" maxlength="30" placeholder="新しい株の名前" required>
+        <button>株を新規登録</button>
+      </form>
+    </div>
+    <table id="stockTable">
+      <thead><tr><th>#</th><th>株</th><th>発行株数</th><th class="bar-col">人気度(占有率)</th><th>1株価格</th><th>取引</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">1株価格 = 占有率 × 1000pt。取引は「取引前と取引後の占有率の平均」で計算した価格で約定します。</p>
+  </section>
+
+  <section class="card wide">
+    <div class="head">
+      <h2>値動きグラフ</h2>
+      <div class="tabs" id="chartTabs">
+        <button type="button" class="tab active" data-chart="share">株の人気度</button>
+        <button type="button" class="tab" data-chart="pnl">ユーザーの収支</button>
+      </div>
+    </div>
+    <div class="chart-box"><canvas id="historyChart"></canvas></div>
+    <p class="note" id="chartNote"></p>
+  </section>
+
+  <section class="card">
+    <h2>あなたの収支</h2>
+    <div id="myPanel" class="muted">ユーザーを選択すると表示されます</div>
+  </section>
+
+  <section class="card">
+    <h2>ユーザーランキング</h2>
+    <table id="userTable">
+      <thead><tr><th>#</th><th>名前</th><th>評価額</th><th>総収支</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="card wide">
+    <h2>最近の取引</h2>
+    <ul id="tradeList"></ul>
+  </section>
+</main>
+
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="logic.js"></script>
+<script src="backend.js"></script>
+<script src="history-chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
