@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ルール説明 - 界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-7">
+<link rel="stylesheet" href="style.css?v=20261202-8">
 <style>
   .rules { max-width: 820px; margin: 16px auto; padding: 0 16px 40px; }
   .rules section { background: #fff; border-radius: 10px; padding: 18px 22px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
@@ -81,10 +81,26 @@
 </section>
 
 <section>
+  <h2>積立(ボーナスで自動購入)</h2>
+  <p>ログイン中に「積立設定」で、週末ボーナスの一部を使って株を自動で買う設定を作れます。</p>
+  <div class="ex">
+    「<strong>A</strong>の<strong>B</strong><strong>C</strong>株を、ボーナスの<strong>D</strong>%分購入」<br>
+    A: 先週比 / 1ヶ月前比 / 株価 / 時価総額 &nbsp; B: 上位 / 下位 &nbsp; C: 銘柄数 &nbsp; D: ボーナスの何%を使うか<br>
+    例: 「株価の上位2株を、ボーナスの50%分購入」→ 30,000pt の50% = 15,000pt を、株価の高い2銘柄に 7,500pt ずつ分けて、それぞれ買えるだけ購入
+  </div>
+  <ul>
+    <li>設定は複数作れて、あとから編集・削除できます(10個まで、D は全設定の合計で100%まで、C は今ある銘柄数まで)。</li>
+    <li>どの株が選ばれるかは、購入する時点の順位で決まります。</li>
+    <li>積立はボーナス支給後、あなたがサイトを開いているとき(開いていなければ次に開いたとき)に実行されます。</li>
+    <li>積立で使わなかった分と、買い切れなかった端数は所持金に入ります。</li>
+  </ul>
+</section>
+
+<section>
   <h2>画面の見方</h2>
   <table>
     <tbody>
-      <tr><th>前日比 / 1ヶ月前比</th><td>24時間前・1ヶ月前と比べて株価が何%変わったか(その後に作られた株は初値100ptと比較)</td></tr>
+      <tr><th>前日比 / 先週比 / 1ヶ月前比</th><td>24時間前・7日前・1ヶ月前と比べて株価が何%変わったか(その後に作られた株は初値100ptと比較)</td></tr>
       <tr><th>時価総額</th><td>株価 × 発行株数。その株全体の値打ち</td></tr>
       <tr><th>発行株数</th><td>その株をみんなが合計で何株持っているか</td></tr>
       <tr><th>持株比率</th><td>その株を誰が何%持っているか(青いバーがあなたの分)。「全保有者」を押すと全員の内訳が見られます</td></tr>

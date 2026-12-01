@@ -4,7 +4,9 @@
 //   onSession(cb)            … ログイン状態が変わるたびに cb(ユーザー名 | null)
 //   register(name, password) / login(name, password) / logout()
 //   rename(newName)          … ログイン中のユーザー名を変更
-//   registerStock(name) / trade(stockId, side, qty)   … ログイン中のユーザーとして実行
+//   registerStock(name) / trade(stockId, side, qty)
+//   savePlans(plans)         … 積立設定を保存
+//   runTsumitate(getTargets) … 未実行の積立があれば実行(getTargets(plans) → 購入予定)   … ログイン中のユーザーとして実行
 (function () {
   const L = window.KabuLogic;
 
@@ -155,6 +157,46 @@
         return { name, oldName };
       },
 
+      async savePlans(plans) {
+        if (!current || !auth.currentUser) throw new Error("ログインしてください");
+        const userRef = db.collection("users").doc(current);
+        return db.runTransaction(async (t) => {
+          const u = await t.get(userRef);
+          if (!u.exists) throw new Error("ユーザーが見つかりません");
+          const ud = u.data();
+          // 設定が空 → ありになったときは、これ以降のボーナスから積立を開始
+          const restart = !(ud.plans && ud.plans.length) || ud.tsumitateUntil == null;
+          t.update(userRef, { plans, tsumitateUntil: restart ? Date.now() : ud.tsumitateUntil });
+        });
+      },
+
+      async runTsumitate(getTargets) {
+        if (!current || !auth.currentUser) return null;
+        const user = current, userRef = db.collection("users").doc(user);
+        return db.runTransaction(async (t) => {
+          const u = await t.get(userRef);
+          if (!u.exists) return null;
+          const ud = u.data(), now = Date.now();
+          const pending = L.pendingTsumitate(ud, now);
+          if (!pending.length) return null;
+          const targets = getTargets(ud.plans);
+          const ids = [...new Set(targets.map((x) => x.stockId))];
+          const snaps = await Promise.all(ids.map((id) => t.get(db.collection("stocks").doc(id))));
+          const stockDocs = {};
+          snaps.forEach((s, i) => { if (s.exists) stockDocs[ids[i]] = { issued: s.data().issued }; });
+          const bonus = L.applyBonus(ud, now);
+          const res = L.execTsumitate({ ...ud, cash: bonus.cash }, stockDocs, targets, pending.length);
+          const touched = new Set(res.buys.map((b) => b.stockId));
+          touched.forEach((id) => t.update(db.collection("stocks").doc(id), { issued: stockDocs[id].issued }));
+          t.update(userRef, { holdings: res.user.holdings, cash: res.user.cash, realized: res.user.realized,
+                              bonusUntil: bonus.bonusUntil, tsumitateUntil: pending[pending.length - 1] });
+          res.buys.forEach((b, i) => t.set(db.collection("trades").doc(), {
+            time: now + i, user, uid: auth.currentUser.uid, stock: b.stockId, side: "buy", qty: b.qty,
+            price: b.price, amount: b.amount, pnl: null, auto: true }));
+          return { count: pending.length, buys: res.buys };
+        });
+      },
+
       async registerStock(rawName) {
         if (!current) throw new Error("株を登録するにはログインしてください");
         const name = L.cleanName(rawName);
@@ -242,6 +284,33 @@
         delete db.users[oldName];
         setSession(name); save();
         return { name, oldName };
+      },
+      async savePlans(plans) {
+        const u = db.users[current];
+        if (!u) throw new Error("ログインしてください");
+        const restart = !(u.plans && u.plans.length) || u.tsumitateUntil == null;
+        u.plans = plans;
+        if (restart) u.tsumitateUntil = Date.now();
+        save();
+      },
+      async runTsumitate(getTargets) {
+        const u = db.users[current];
+        if (!u) return null;
+        const now = Date.now();
+        const pending = L.pendingTsumitate(u, now);
+        if (!pending.length) return null;
+        const targets = getTargets(u.plans);
+        const stockDocs = {};
+        for (const x of targets) if (db.stocks[x.stockId]) stockDocs[x.stockId] = { issued: db.stocks[x.stockId].issued };
+        const bonus = L.applyBonus(u, now);
+        const res = L.execTsumitate({ ...u, cash: bonus.cash }, stockDocs, targets, pending.length);
+        for (const b of res.buys) db.stocks[b.stockId].issued = stockDocs[b.stockId].issued;
+        Object.assign(u, { holdings: res.user.holdings, cash: res.user.cash, realized: res.user.realized,
+                           bonusUntil: bonus.bonusUntil, tsumitateUntil: pending[pending.length - 1] });
+        res.buys.forEach((b, i) => db.trades.push({ time: now + i, user: current, uid: u.uid, stock: b.stockId, side: "buy",
+          qty: b.qty, price: b.price, amount: b.amount, pnl: null, auto: true }));
+        save();
+        return { count: pending.length, buys: res.buys };
       },
       async registerStock(rawName) {
         if (!current) throw new Error("株を登録するにはログインしてください");

@@ -21,7 +21,7 @@ const pageOpenedAt = Date.now();
 let bonusSeen = 0;
 function onState(s, err) {
   if (err) { toast("データベースに接続できません: " + err.message); return; }
-  state = s; render(); drawChart();
+  state = s; render(); drawChart(); maybeRunTsumitate();
   // ページを開いている間にボーナスが支給されたらお知らせ
   const n = L.bonusTimesBetween(pageOpenedAt, s.now).length;
   if (n > bonusSeen) { bonusSeen = n; toast(`週末ボーナス ${fmt(L.BONUS_AMOUNT)}pt が全員に支給されました!`); }
@@ -33,8 +33,9 @@ function onSession(name) {
   $("#sessionBox").hidden = !me;
   $("#renameForm").hidden = true;
   $("#helpText").hidden = !!me; // ログイン後は説明文を隠す
+  resetPlanForm();
   $("#sessionName").textContent = me || "";
-  if (state) { render(); drawChart(true); }
+  if (state) { render(); drawChart(true); setTimeout(maybeRunTsumitate, 1500); } // ログインのお知らせの後に実行
 }
 
 // 株数入力に応じた見積もり表示
@@ -90,6 +91,7 @@ function render() {
       <td><strong class="stock-link" data-stock-link="${esc(s.id)}" title="この株のグラフを表示">${esc(s.name)}</strong>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
       <td class="num"><strong>${fmt(s.price)}pt</strong></td>
       <td class="num">${signedPct(s.dayPct)}</td>
+      <td class="num">${signedPct(s.weekPct)}</td>
       <td class="num">${signedPct(s.monthPct)}</td>
       <td class="num">${fmt(s.marketCap)}pt</td>
       <td class="num">${s.issued.toLocaleString()}</td>
@@ -103,7 +105,7 @@ function render() {
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>
     </tr>`;
-  }).join("") : '<tr><td colspan="9" class="muted">まだ株がありません。ログインして新規登録してください。</td></tr>';
+  }).join("") : '<tr><td colspan="10" class="muted">まだ株がありません。ログインして新規登録してください。</td></tr>';
   opened.forEach((id) => { const d = document.querySelector(`#stockTable details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 自分の収支
@@ -129,6 +131,8 @@ function render() {
     $("#myPanel").textContent = "ログインすると表示されます";
   }
 
+  renderPlans(u);
+
   // ランキング
   $("#userTable tbody").innerHTML = state.users.length ? state.users.map((x, i) => `
     <tr class="${x.name === me ? "me-row" : ""}"><td>${i + 1}</td><td>${esc(x.name)}</td>
@@ -140,8 +144,98 @@ function render() {
     const time = new Date(t.time).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>週末ボーナス</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
     return `<li><span class="muted">${time}</span> <b>${esc(t.user)}</b> が「${esc(t.stock)}」を ${t.qty}株
-      ${t.side === "buy" ? "購入" : "売却"}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
+      ${t.side === "buy" ? "購入" : "売却"}${t.auto ? '<span class="auto-tag">積立</span>' : ""}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
   }).join("") : '<li class="muted">まだ取引はありません</li>';
+}
+
+// ---------- 積立 ----------
+let editingPlan = -1; // 編集中の設定の番号(-1 = 新規追加)
+
+function renderPlans(u) {
+  const form = $("#planForm"), body = $("#planBody");
+  form.hidden = !u;
+  if (!u) { body.className = "muted"; body.textContent = "ログインすると設定できます"; return; }
+  body.className = "";
+  const total = u.plans.reduce((a, p) => a + p.pct, 0);
+  const pendingNote = u.tsumitatePending ? `<p class="plan-total"><b>未実行の積立があります(まもなく実行されます)</b></p>` : "";
+  if (!u.plans.length) {
+    body.innerHTML = `<p class="muted">積立の設定はまだありません。下の欄で設定を作って「追加」を押してください。</p>${pendingNote}`;
+  } else {
+    body.innerHTML = `<ul class="plan-list">${u.plans.map((p, i) => {
+      const preview = L.planTargets(state.stocks, [p]);
+      const names = preview.map((x) => esc(x.name)).join("、");
+      return `<li class="${i === editingPlan ? "editing" : ""}">
+        <span class="ptext">${i + 1}. ${esc(L.planText(p))}</span>
+        <button type="button" class="plain" data-plan-edit="${i}">編集</button>
+        <button type="button" class="sell" data-plan-del="${i}">削除</button>
+        <span class="preview">今ボーナスが出た場合: ${names ? `${names} を各${fmt(preview[0].budget)}pt分` : "対象の株なし"}</span>
+      </li>`;
+    }).join("")}</ul>
+    <p class="plan-total">合計 ${total}% / 100%(1回のボーナスで ${fmt(L.BONUS_AMOUNT * total / 100)}pt を積立、残り ${fmt(L.BONUS_AMOUNT * (100 - total) / 100)}pt は所持金へ)</p>${pendingNote}`;
+  }
+  $("#planCount").max = Math.max(1, state.stocks.length);
+  $("#planSubmit").textContent = editingPlan >= 0 ? `${editingPlan + 1}番を更新` : "追加";
+  $("#planCancel").hidden = editingPlan < 0;
+}
+
+function resetPlanForm() {
+  editingPlan = -1;
+  $("#planMetric").value = "week"; $("#planOrder").value = "top"; $("#planCount").value = 1; $("#planPct").value = 10;
+}
+
+$("#planForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const u = myUser(); if (!u) return;
+  try {
+    const plan = L.validatePlan({
+      metric: $("#planMetric").value, order: $("#planOrder").value,
+      count: Number($("#planCount").value), pct: Number($("#planPct").value),
+    }, u.plans, state.stocks.length, editingPlan);
+    const plans = [...u.plans];
+    if (editingPlan >= 0) plans[editingPlan] = plan; else plans.push(plan);
+    const wasEditing = editingPlan >= 0;
+    await backend.savePlans(plans);
+    resetPlanForm(); render();
+    toast(wasEditing ? "積立設定を更新しました" : `積立設定を追加しました: ${L.planText(plan)}`);
+  } catch (err) { toast(err.message); }
+});
+
+$("#planCancel").addEventListener("click", () => { resetPlanForm(); render(); });
+
+$("#planBody").addEventListener("click", async (e) => {
+  const u = myUser(); if (!u) return;
+  const ed = e.target.closest("[data-plan-edit]"), del = e.target.closest("[data-plan-del]");
+  if (ed) {
+    const i = Number(ed.dataset.planEdit), p = u.plans[i];
+    editingPlan = i;
+    $("#planMetric").value = p.metric; $("#planOrder").value = p.order; $("#planCount").value = p.count; $("#planPct").value = p.pct;
+    render(); $("#planCount").focus();
+  } else if (del) {
+    const i = Number(del.dataset.planDel);
+    try {
+      await backend.savePlans(u.plans.filter((_, k) => k !== i));
+      if (editingPlan === i) resetPlanForm(); else if (editingPlan > i) editingPlan--;
+      render(); toast("積立設定を削除しました");
+    } catch (err) { toast(err.message); }
+  }
+});
+
+// ボーナス支給後に未実行の積立があれば実行
+let tsumitateRunning = false;
+async function maybeRunTsumitate() {
+  const u = myUser();
+  if (!u || !u.tsumitatePending || tsumitateRunning) return;
+  tsumitateRunning = true;
+  try {
+    const r = await backend.runTsumitate((plans) => L.planTargets(state.stocks, plans));
+    if (r) {
+      const sum = {};
+      r.buys.forEach((b) => { sum[b.stockId] = (sum[b.stockId] || 0) + b.qty; });
+      const list = Object.entries(sum).map(([id, q]) => `${id} ${q}株`).join("、");
+      toast(list ? `積立を実行しました(ボーナス${r.count}回分): ${list}` : "積立を実行しましたが、購入できる株がありませんでした");
+    }
+  } catch (err) { console.error(err); toast("積立の実行に失敗しました: " + err.message); }
+  tsumitateRunning = false;
 }
 
 // ---------- イベント ----------

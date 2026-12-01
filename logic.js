@@ -162,7 +162,8 @@
     const dayAgo = now - DAY;
     const m = new Date(now); m.setMonth(m.getMonth() - 1);
     const monthAgo = m.getTime();
-    const [atDay, atMonth] = issuedAt(tradesAsc, [dayAgo, monthAgo]);
+    const weekAgo = now - 7 * DAY;
+    const [atDay, atWeek, atMonth] = issuedAt(tradesAsc, [dayAgo, weekAgo, monthAgo]);
     // 基準時刻にまだ上場していなければ初値と比べる
     const refPrice = (st, at, time) => (st.createdAt > time ? BASE_PRICE : priceOf(at[st.id] || 0));
     const pctChange = (p, ref) => (ref > 0 ? (p - ref) / ref * 100 : 0);
@@ -172,6 +173,7 @@
       return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, issued, price, change: price - BASE_PRICE,
                marketCap: price * issued, holders: [],
                dayPct: pctChange(price, refPrice(st, atDay, dayAgo)),
+               weekPct: pctChange(price, refPrice(st, atWeek, weekAgo)),
                monthPct: pctChange(price, refPrice(st, atMonth, monthAgo)) };
     }).sort((a, b) => b.issued - a.issued || a.createdAt - b.createdAt);
     const stockById = Object.fromEntries(stocks.map((s) => [s.id, s]));
@@ -195,7 +197,8 @@
       const startBonus = u.startBonus || 0;        // 登録時の上乗せ分
       const principal = INITIAL_CASH + startBonus + bonusTotal; // 元手 = 初期資金 + 登録後に受け取ったボーナス
       const assets = cash + value;
-      return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, realized: u.realized || 0, cost, value,
+      return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash,
+               plans: u.plans || [], tsumitatePending: pendingTsumitate(u, now).length, realized: u.realized || 0, cost, value,
                unrealized: value - cost, assets, startBonus, bonusTotal, principal, total: assets - principal, holdings };
     }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
 
@@ -214,6 +217,78 @@
     return [...trades, ...bonuses].sort((a, b) => b.time - a.time).slice(0, 50);
   }
 
+  // ---------- 積立(ボーナス支給時の自動購入) ----------
+  // 設定: { metric: "week"|"month"|"price"|"cap", order: "top"|"bottom", count: C, pct: D }
+  //   「(metric)の(order)(count)株を、ボーナスの(pct)%分購入」
+  //   選ばれた count 銘柄に、ボーナス × pct% を均等に割り振って買える分だけ購入する。
+  const METRICS = {
+    week:  { label: "先週比",   key: "weekPct" },
+    month: { label: "1ヶ月前比", key: "monthPct" },
+    price: { label: "株価",     key: "price" },
+    cap:   { label: "時価総額",  key: "marketCap" },
+  };
+  const ORDERS = { top: "上位", bottom: "下位" };
+  const MAX_PLANS = 10;
+
+  function planText(p) {
+    return `${METRICS[p.metric]?.label}の${ORDERS[p.order]}${p.count}株を、ボーナスの${p.pct}%分購入`;
+  }
+
+  // 設定の検証(上限を超えるものは拒否)。editIndex: 編集中の設定(合計から除外)
+  function validatePlan(plan, plans, stockCount, editIndex = -1) {
+    if (!METRICS[plan.metric]) throw new Error("A(先週比/1ヶ月前比/株価/時価総額)を選んでください");
+    if (!ORDERS[plan.order]) throw new Error("B(上位/下位)を選んでください");
+    if (!Number.isInteger(plan.count) || plan.count < 1) throw new Error("C(株数)は1以上の整数で入力してください");
+    if (plan.count > stockCount) throw new Error(`C(株数)は現在の銘柄数(${stockCount})以下にしてください`);
+    if (!Number.isInteger(plan.pct) || plan.pct < 1) throw new Error("D(%)は1以上の整数で入力してください");
+    const others = plans.reduce((a, p, i) => a + (i === editIndex ? 0 : p.pct), 0);
+    if (others + plan.pct > 100) throw new Error(`D(%)の合計は100%までです(他の設定で${others}%使用中なので、最大${100 - others}%)`);
+    if (editIndex < 0 && plans.length >= MAX_PLANS) throw new Error(`積立の設定は${MAX_PLANS}個までです`);
+    return { metric: plan.metric, order: plan.order, count: plan.count, pct: plan.pct };
+  }
+
+  // 設定に当てはまる銘柄を選ぶ(同順位は先に登録された株を優先)
+  function selectStocks(stocks, plan) {
+    const key = METRICS[plan.metric].key, dir = plan.order === "top" ? -1 : 1;
+    return [...stocks].sort((a, b) => dir * (a[key] - b[key]) || a.createdAt - b.createdAt).slice(0, plan.count);
+  }
+
+  // 1回のボーナスでの購入予定: [{ stockId, name, budget }]
+  function planTargets(stocks, plans) {
+    const out = [];
+    for (const p of plans || []) {
+      const picked = selectStocks(stocks, p);
+      if (!picked.length) continue;
+      const budget = BONUS_AMOUNT * p.pct / 100 / picked.length;
+      picked.forEach((s) => out.push({ stockId: s.id, name: s.name, budget }));
+    }
+    return out;
+  }
+
+  // まだ積立を実行していないボーナス時刻(積立を設定した後のボーナスのみ)
+  function pendingTsumitate(u, now) {
+    if (!u.plans || !u.plans.length || u.tsumitateUntil == null) return [];
+    return bonusTimesBetween(Math.max(u.tsumitateUntil, u.createdAt || 0), now);
+  }
+
+  // 積立の実行(メモリ上で計算)。stockDocs: { id: {issued} }
+  function execTsumitate(user, stockDocs, targets, pendingCount) {
+    const u = { cash: user.cash, realized: user.realized || 0, holdings: { ...(user.holdings || {}) } };
+    const buys = [];
+    for (let n = 0; n < pendingCount; n++) {
+      for (const t of targets) {
+        const st = stockDocs[t.stockId];
+        if (!st) continue;
+        const q = maxBuyable(st.issued, Math.min(t.budget, u.cash));
+        if (q < 1) continue;
+        const r = calcTrade(st, u, t.stockId, "buy", q);
+        u.holdings[t.stockId] = r.holding; u.cash = r.cash; st.issued = r.issued;
+        buys.push({ stockId: t.stockId, qty: q, price: r.price, amount: r.amount });
+      }
+    }
+    return { user: u, buys };
+  }
+
   // パスワード等のハッシュ(SHA-256, 16進)
   async function sha256(text) {
     if (window.crypto?.subtle) {
@@ -223,7 +298,8 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
+  window.KabuLogic = { METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+                       pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };
 })();
