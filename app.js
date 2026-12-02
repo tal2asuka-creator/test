@@ -35,6 +35,7 @@ function onSession(name) {
   $("#loginForm").hidden = !!me;
   $("#sessionBox").hidden = !me;
   $("#renameForm").hidden = true;
+  $("#pwForm").hidden = true;
   $("#helpText").hidden = !!me; // ログイン後は説明文を隠す
   resetPlanForm();
   $("#sessionName").textContent = me || "";
@@ -366,6 +367,24 @@ $("#logoutBtn").addEventListener("click", async () => {
 $("#renameBtn").addEventListener("click", () => {
   $("#sessionBox").hidden = true; $("#renameForm").hidden = false;
   $("#renameInput").value = me || ""; $("#renameInput").focus(); $("#renameInput").select();
+});
+// パスワードの変更
+const closePwForm = () => { $("#pwForm").reset(); $("#pwForm").hidden = true; $("#sessionBox").hidden = !me; };
+$("#pwBtn").addEventListener("click", () => {
+  $("#sessionBox").hidden = true; $("#renameForm").hidden = true; $("#pwForm").hidden = false;
+  $("#pwUser").value = me || ""; $("#pwCurrent").focus();
+});
+$("#pwCancel").addEventListener("click", closePwForm);
+$("#pwForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("#pwNew").value !== $("#pwNew2").value) { toast("新しいパスワードが確認用と一致しません"); return; }
+  const btn = $("#pwForm button[type=submit]"); btn.disabled = true;
+  try {
+    await backend.changePassword($("#pwCurrent").value, $("#pwNew").value);
+    closePwForm();
+    toast("パスワードを変更しました。次回からは新しいパスワードでログインしてください");
+  } catch (err) { toast(err.message); }
+  btn.disabled = false;
 });
 $("#renameCancel").addEventListener("click", () => { $("#renameForm").hidden = true; $("#sessionBox").hidden = !me; });
 $("#renameForm").addEventListener("submit", async (e) => {

@@ -4,6 +4,7 @@
 //   onSession(cb)            … ログイン状態が変わるたびに cb(ユーザー名 | null)
 //   register(name, password) / login(name, password) / logout()
 //   rename(newName)          … ログイン中のユーザー名を変更
+//   changePassword(cur, new) … ログイン中のユーザーのパスワードを変更
 //   registerStock(name) / trade(stockId, side, qty)
 //   reserve(stockId, qty)    … 上場前の株の予約株数を設定(0で取消)
 //   freeze(stockId, alloc)   … 上場時刻を過ぎた株の割当を確定
@@ -159,6 +160,22 @@
         return { name: actual, renamed: actual !== name };
       },
       async logout() { await auth.signOut(); current = null; sessionCb(null); },
+
+      async changePassword(currentPw, newPw) {
+        const u = auth.currentUser;
+        if (!current || !u) throw new Error("ログインしてください");
+        if (typeof newPw !== "string" || newPw.length < L.MIN_PASSWORD) throw new Error(`新しいパスワードは${L.MIN_PASSWORD}文字以上にしてください`);
+        try {
+          // パスワード変更の前に、今のパスワードで本人確認
+          await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email, currentPw || ""));
+        } catch (e) {
+          const c = e && e.code;
+          if (c === "auth/wrong-password" || c === "auth/invalid-credential" || c === "auth/invalid-login-credentials" || c === "auth/missing-password")
+            throw new Error("今のパスワードが違います");
+          throw authError(e);
+        }
+        try { await u.updatePassword(newPw); } catch (e) { throw authError(e); }
+      },
 
       async rename(rawName) {
         if (!current || !auth.currentUser) throw new Error("ログインしてください");
@@ -349,6 +366,14 @@
         setSession(name); return { name };
       },
       async logout() { setSession(null); },
+      async changePassword(currentPw, newPw) {
+        const u = db.users[current];
+        if (!u) throw new Error("ログインしてください");
+        if (typeof newPw !== "string" || newPw.length < L.MIN_PASSWORD) throw new Error(`新しいパスワードは${L.MIN_PASSWORD}文字以上にしてください`);
+        const authName = u.authName || current;
+        if (u.pw !== await hashPw(authName, currentPw || "")) throw new Error("今のパスワードが違います");
+        u.pw = await hashPw(authName, newPw); save();
+      },
       async rename(rawName) {
         const u = db.users[current];
         if (!u) throw new Error("ログインしてください");

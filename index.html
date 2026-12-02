@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-14">
+<link rel="stylesheet" href="style.css?v=20261202-15">
 </head>
 <body>
 <header>
@@ -23,12 +23,21 @@
       <span>ログイン中: <strong id="sessionName"></strong></span>
       <span class="cash">所持金 <strong id="sessionCash"></strong></span>
       <button type="button" id="renameBtn" class="ghost">名前を変更</button>
+      <button type="button" id="pwBtn" class="ghost">パスワード変更</button>
       <button type="button" id="logoutBtn" class="ghost">ログアウト</button>
     </div>
     <form id="renameForm" class="inline" hidden>
       <input id="renameInput" maxlength="30" placeholder="新しい名前" required>
       <button type="submit">変更</button>
       <button type="button" id="renameCancel" class="ghost">キャンセル</button>
+    </form>
+    <form id="pwForm" class="inline" hidden>
+      <input type="text" autocomplete="username" id="pwUser" hidden>
+      <input id="pwCurrent" type="password" placeholder="今のパスワード" autocomplete="current-password" required>
+      <input id="pwNew" type="password" placeholder="新しいパスワード(6文字以上)" autocomplete="new-password" required>
+      <input id="pwNew2" type="password" placeholder="新しいパスワード(確認)" autocomplete="new-password" required>
+      <button type="submit">変更</button>
+      <button type="button" id="pwCancel" class="ghost">キャンセル</button>
     </form>
   </div>
 </header>
@@ -156,10 +165,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-14"></script>
-<script src="logic.js?v=20261202-14"></script>
-<script src="backend.js?v=20261202-14"></script>
-<script src="history-chart.js?v=20261202-14"></script>
-<script src="app.js?v=20261202-14"></script>
+<script src="firebase-config.js?v=20261202-15"></script>
+<script src="logic.js?v=20261202-15"></script>
+<script src="backend.js?v=20261202-15"></script>
+<script src="history-chart.js?v=20261202-15"></script>
+<script src="app.js?v=20261202-15"></script>
 </body>
 </html>
