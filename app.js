@@ -79,7 +79,6 @@ function pendingRow(s, i, u, kept) {
       <td class="num"><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
       <td class="num">${fmt(s.listPriceEst)}pt</td>
       <td class="num">${s.reservedN.toLocaleString()}</td>
-      <td class="holders">${holdersHtml(s)}</td>
       <td><div class="trade">
         <input type="number" min="0" step="1" value="${esc(val)}" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>
         <button data-act="reserve" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>${mine ? "予約を変更" : "予約する"}</button>
@@ -168,7 +167,6 @@ function render() {
       <td class="num">${signedPct(s.monthPct)}</td>
       <td class="num">${fmt(s.marketCap)}pt</td>
       <td class="num">${s.issued.toLocaleString()}</td>
-      <td class="holders">${holdersHtml(s)}</td>
       <td><div class="trade">
         <input type="number" min="1" step="1" value="${esc(kept[s.id] ?? 1)}" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>
         <button data-act="buy" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>購入</button>
@@ -178,7 +176,7 @@ function render() {
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>
     </tr>`;
-  }).join("") : `<tr><td colspan="10" class="muted">${pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
+  }).join("") : `<tr><td colspan="9" class="muted">${pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
   opened.forEach((id) => { const d = document.querySelector(`.stock-table details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 自分の収支
@@ -214,8 +212,10 @@ function render() {
     const time = new Date(t.time).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     if (t.listingSummary) return `<li class="listing-row"><span class="muted">${time}</span> <b>「${esc(t.stock)}」が上場しました</b>(予約 ${t.qty.toLocaleString()}株 / 上場時株価 ${fmt(t.price)}pt)</li>`;
     if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>${esc(t.label || "週末ボーナス")}</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
-    return `<li><span class="muted">${time}</span> <b>${esc(t.user)}</b> が「${esc(t.stock)}」を ${t.qty}株
-      ${t.side === "buy" ? "購入" : "売却"}${t.auto ? '<span class="auto-tag">積立</span>' : ""}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
+    // 誰が売買したかは表示しない(手の内が分からないように)。自分の取引だけ「(あなた)」と表示
+    const mine = me && t.user === me;
+    return `<li class="${mine ? "my-trade" : ""}"><span class="muted">${time}</span> 「${esc(t.stock)}」が ${t.qty}株
+      ${t.side === "buy" ? "購入" : "売却"}されました${mine ? ' <small class="muted">(あなた)</small>' : ""}${t.auto ? '<span class="auto-tag">積立</span>' : ""}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
   }).join("") : '<li class="muted">まだ取引はありません</li>';
 }
 

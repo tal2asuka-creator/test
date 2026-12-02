@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-16">
+<link rel="stylesheet" href="style.css?v=20261202-18">
 </head>
 <body>
 <header>
@@ -59,7 +59,7 @@
       <button type="button" class="plain help-btn" data-open-ipo-help> 予約のルール</button>
     </div>
     <table id="pendingTable" class="stock-table">
-      <thead><tr><th>#</th><th>株</th><th>上場日時</th><th class="num">予約単価</th><th class="num">上場時株価(予定)</th><th class="num">予約合計</th><th class="bar-col">予約比率</th><th>予約</th></tr></thead>
+      <thead><tr><th>#</th><th>株</th><th>上場日時</th><th class="num">予約単価</th><th class="num">上場時株価(予定)</th><th class="num">予約合計</th><th>予約</th></tr></thead>
       <tbody></tbody>
     </table>
     <p class="note">上場までは予約だけができます。予約単価・前払い額は、全員の予約株数によって変わります(他の人の予約が増えると上がります)。</p>
@@ -89,19 +89,18 @@
       <button type="button" id="ipoHelpClose" class="plain">閉じる</button>
     </div>
     <table id="stockTable" class="stock-table">
-      <thead><tr><th>#</th><th>株</th><th class="num sortable" data-sort="price" title="クリックで並び替え">株価<span class="sort-mark"></span></th><th class="num sortable" data-sort="dayPct" title="クリックで並び替え">前日比<span class="sort-mark"></span></th><th class="num sortable" data-sort="weekPct" title="クリックで並び替え">先週比<span class="sort-mark"></span></th><th class="num sortable" data-sort="monthPct" title="クリックで並び替え">1ヶ月前比<span class="sort-mark"></span></th><th class="num sortable" data-sort="marketCap" title="クリックで並び替え">時価総額<span class="sort-mark"></span></th><th class="num sortable" data-sort="issued" title="クリックで並び替え">発行株数<span class="sort-mark"></span></th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
+      <thead><tr><th>#</th><th>株</th><th class="num sortable" data-sort="price" title="クリックで並び替え">株価<span class="sort-mark"></span></th><th class="num sortable" data-sort="dayPct" title="クリックで並び替え">前日比<span class="sort-mark"></span></th><th class="num sortable" data-sort="weekPct" title="クリックで並び替え">先週比<span class="sort-mark"></span></th><th class="num sortable" data-sort="monthPct" title="クリックで並び替え">1ヶ月前比<span class="sort-mark"></span></th><th class="num sortable" data-sort="marketCap" title="クリックで並び替え">時価総額<span class="sort-mark"></span></th><th class="num sortable" data-sort="issued" title="クリックで並び替え">発行株数<span class="sort-mark"></span></th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
     <p class="note"><b>新しく登録した株は3日後に上場し、それまでは予約のみできます</b>(詳しくは右上の「? 新規登録・上場のルール」)。<br>
-株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。前日比・先週比・1ヶ月前比は24時間前・7日前・1ヶ月前の株価との比較です(その後に登録された株は初値100ptと比較)。時価総額 = 株価 × 発行株数。株名を押すとその株のグラフを表示します。持株比率 = その人の保有株数 ÷ その株の発行株数(青があなたの分)。</p>
+株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。前日比・先週比・1ヶ月前比は24時間前・7日前・1ヶ月前の株価との比較です(その後に登録された株は初値100ptと比較)。時価総額 = 株価 × 発行株数。株名を押すとその株のグラフを表示します。</p>
   </section>
 
   <section class="card wide">
     <div class="head" id="chartCard">
-      <h2>値動きグラフ</h2>
-      <div class="tabs" id="chartTabs">
+      <h2>株価の値動きグラフ</h2>
+      <div class="tabs" id="chartTabs" hidden>
         <button type="button" class="tab active" data-chart="price">株価</button>
-        <button type="button" class="tab" data-chart="pnl">ユーザーの収支</button>
       </div>
     </div>
     <div class="chart-controls">
@@ -165,10 +164,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-16"></script>
-<script src="logic.js?v=20261202-16"></script>
-<script src="backend.js?v=20261202-16"></script>
-<script src="history-chart.js?v=20261202-16"></script>
-<script src="app.js?v=20261202-16"></script>
+<script src="firebase-config.js?v=20261202-18"></script>
+<script src="logic.js?v=20261202-18"></script>
+<script src="backend.js?v=20261202-18"></script>
+<script src="history-chart.js?v=20261202-18"></script>
+<script src="app.js?v=20261202-18"></script>
 </body>
 </html>

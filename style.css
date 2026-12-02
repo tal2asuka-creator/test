@@ -118,3 +118,4 @@ th.sortable:hover { color: #2b5cd6; }
 th.sortable .sort-mark { color: #b0b6c0; font-size: 11px; }
 th.sortable.sorted { color: #1d2330; }
 th.sortable.sorted .sort-mark { color: #2b5cd6; }
+#tradeList li.my-trade { background: #f3f7ff; }
