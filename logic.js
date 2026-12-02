@@ -49,8 +49,8 @@
   // ---------- 期間限定キャンペーンボーナス ----------
   // from 〜 until の間、interval ごとに amount を全員へ配布(日時は日本時間)
   const CAMPAIGNS = [
-    { label: "市場活性化キャンペーン", amount: 20000, interval: 6 * 3600e3,
-      from: Date.parse("2026-12-02T18:00:00+09:00"),   // 初回
+    { label: "市場活性化キャンペーン", amount: 20000, interval: 3 * 3600e3,
+      from: Date.parse("2026-12-02T15:00:00+09:00"),   // 初回
       until: Date.parse("2026-12-06T00:00:00+09:00") }, // この時刻より前まで(12/5 18:00 が最終回)
   ];
   function campaignTimesBetween(c, a, b) {
