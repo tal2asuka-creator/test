@@ -205,13 +205,102 @@
     return Math.min(lo, MAX_QTY);
   }
 
+  // ---------- 配当 ----------
+  // 毎週水曜12:00(日本時間)に支払い。
+  // 1株あたりの配当 = 平均売却価格 × 利回り × ランダム係数
+  //   平均売却価格: その株を全部売ったときの1株あたりの金額(= 100 + (発行株数-1)/2)。
+  //     「今の株価」を基準にすると、買い集めて株価を上げるほど、払った額に対して配当が割高になるため
+  //   利回り: 時価総額に応じた段階制(DIVIDEND.tiers)。時価総額が大きいほど高い
+  //   ランダム係数: 銘柄と支払日ごとに 0.7〜1.3倍(日付と銘柄名から決まるので全員同じ)
+  // 権利確定: 支払時刻の24時間前から持ち続けている株だけが対象。株価・時価総額も24時間前の値を使う
+  //   (支払直前に買って配当を受け取り、すぐ売る/株価をつり上げる、を防ぐため)
+  // 独占対策: 1人が発行株数の maxShare(50%) を超えて持っている分には配当を出さない
+  const DIVIDEND = {
+    weekday: 3, hour: 12,                 // 水曜 12:00
+    tiers: [                              // [時価総額がこの値以上, 週利回り]
+      [0, 0.0050], [10000, 0.0060], [30000, 0.0075], [100000, 0.0090],
+      [300000, 0.0105], [1000000, 0.0120], [3000000, 0.0135], [10000000, 0.0150],
+    ],
+    randMin: 0.7, randMax: 1.3,
+    window: DAY,                          // 権利確定に必要な保有期間
+    maxShare: 0.5,                        // 1人あたり配当対象になる持株比率の上限
+  };
+  function baseDividendRate(cap) {
+    let r = DIVIDEND.tiers[0][1];
+    for (const [min, rate] of DIVIDEND.tiers) if (cap >= min) r = rate;
+    return r;
+  }
+  // 平均売却価格(全部売ったときの1株あたり)
+  const avgSellPrice = (n) => (n > 0 ? sellRevenue(n, n) / n : BASE_PRICE);
+  function dividendRandom(stockId, t) {
+    return DIVIDEND.randMin + (DIVIDEND.randMax - DIVIDEND.randMin) * (hash32(`kabu-div:${stockId}:${t}`) / 4294967296);
+  }
+  // a < 時刻 <= b の配当支払時刻
+  function dividendTimesBetween(a, b) {
+    const out = [];
+    if (!(b > a)) return out;
+    const off = DIVIDEND.weekday * DAY + DIVIDEND.hour * 3600e3;
+    for (let k = sundayKeyOf(a) - 7 * DAY; k - JST + off <= b; k += 7 * DAY) {
+      const t = k - JST + off;
+      if (t > a) out.push(t);
+    }
+    return out;
+  }
+  const nextDividendTime = (now) => dividendTimesBetween(now, now + 8 * DAY)[0];
+
+  // 取引履歴から配当の支払いを計算: [{ time, key, stock, qty, perShare, amount }]
+  function computeDividends(tradesAsc, now) {
+    const out = [];
+    if (!tradesAsc.length) return out;
+    const times = dividendTimesBetween(tradesAsc[0].time, now);
+    const issued = {}, hold = {}; // hold[key][sid]
+    let i = 0;
+    const apply = (t) => {
+      const key = t.uid || t.user, d = t.side === "buy" ? t.qty : -t.qty;
+      issued[t.stock] = (issued[t.stock] || 0) + d;
+      const h = hold[key] || (hold[key] = {});
+      h[t.stock] = (h[t.stock] || 0) + d;
+    };
+    for (const T of times) {
+      const ws = T - DIVIDEND.window;
+      while (i < tradesAsc.length && tradesAsc[i].time <= ws) apply(tradesAsc[i++]);
+      const issued0 = { ...issued };
+      const minHold = {};
+      for (const [k, h] of Object.entries(hold)) minHold[k] = { ...h };
+      while (i < tradesAsc.length && tradesAsc[i].time <= T) {
+        const t = tradesAsc[i++];
+        apply(t);
+        const key = t.uid || t.user;
+        const m = minHold[key] || (minHold[key] = {});
+        m[t.stock] = Math.min(m[t.stock] ?? 0, hold[key][t.stock]);
+      }
+      for (const [k, m] of Object.entries(minHold)) for (const [sid, q] of Object.entries(m)) {
+        const n = issued0[sid] || 0;
+        if (!(q > 0) || !(n > 0)) continue;
+        const price = priceOf(n);
+        const perShare = Math.round(avgSellPrice(n) * baseDividendRate(price * n) * dividendRandom(sid, T) * 10) / 10;
+        const eligible = Math.min(q, Math.floor(n * DIVIDEND.maxShare)); // 独占分(50%超)は対象外
+        const amount = Math.floor(eligible * perShare);
+        if (amount > 0) out.push({ time: T, key: k, stock: sid, qty: eligible, held: q, perShare, amount });
+      }
+    }
+    return out;
+  }
+
   // 取引履歴を最初から再生し、取引ごとの株価・収支を記録する
   // (収支はボーナスを除いた損益なので、ボーナスはここでは扱わなくてよい)
-  function buildHistory(tradesAsc) {
+  function buildHistory(tradesRawAsc, divEvents = []) {
     const issued = {};
     const users = {}; // key -> { cash, holdings: {stock: qty} }
     const points = [];
+    // 配当の支払いも時刻順に混ぜる(所持金が増えるだけ)
+    const tradesAsc = divEvents.length ? [...tradesRawAsc, ...divEvents.map((d) => ({ ...d, div: true }))].sort((a, b) => a.time - b.time) : tradesRawAsc;
     tradesAsc.forEach((t, i) => {
+      if (t.div) {
+        const u = users[t.key] || (users[t.key] = { cash: INITIAL_CASH, holdings: {} });
+        u.cash += t.amount;
+        return;
+      }
       const key = t.uid || t.user; // 名前変更に備えてユーザーIDで集計
       const u = users[key] || (users[key] = { cash: INITIAL_CASH, holdings: {} });
       const sign = t.side === "buy" ? 1 : -1;
@@ -301,6 +390,17 @@
       listInfo[st.id] = { N: A.N, avg: A.avg, alloc: A.alloc, pending: !listed };
     }
     const tradesAsc = [...tradesRaw, ...listingEvents.filter((e) => e.time <= now)].sort((a, b) => a.time - b.time);
+
+    // --- 配当 ---
+    const divEvents = computeDividends(tradesAsc, now);
+    const divByKey = {};
+    for (const d of divEvents) (divByKey[d.key] || (divByKey[d.key] = [])).push(d);
+    for (const u of usersArr) {
+      const b = ub[keyOf(u)], list = divByKey[keyOf(u)] || [];
+      b.divEvents = list;
+      b.divPending = list.filter((d) => d.time > (u.divUntil ?? 0)); // まだ所持金に反映していない配当
+      b.cash += b.divPending.reduce((x, d) => x + d.amount, 0);
+    }
     const T = stocksArr.reduce((s, st) => s + (!isListed(st, now) ? 0 : st.final || !listInfo[st.id] ? st.issued || 0 : listInfo[st.id].N), 0);
     // 前日比・1ヶ月前比の基準時刻
     const dayAgo = now - DAY;
@@ -327,8 +427,10 @@
       }
       const issued = st.final || !info ? st.issued || 0 : info.N; // 上場処理前は予約数がそのまま発行株数
       const price = priceOf(issued);
+      const divYield = baseDividendRate(price * issued); // 今の時価総額での基準利回り(週)
+      const divPerShare = avgSellPrice(issued) * divYield; // 1株あたり配当の目安
       return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, listed: true, needsFreeze: !!(info && !st.final),
-               freezeAlloc: info && !st.final ? info.alloc : null, issued, price, change: price - BASE_PRICE,
+               freezeAlloc: info && !st.final ? info.alloc : null, issued, price, change: price - BASE_PRICE, divYield, divPerShare,
                marketCap: price * issued, holders: [],
                dayPct: pctChange(price, refPrice(st, atDay, dayAgo)),
                weekPct: pctChange(price, refPrice(st, atWeek, weekAgo)),
@@ -360,6 +462,8 @@
       const assets = cash + value + reservedPaid; // 予約の前払い分は資産として数える
       return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, startBonus,
                reservations: b.reservations, reservedPaid, openPaid: b.openPaid, unsettled: b.unsettled,
+               dividends: b.divEvents, dividendTotal: b.divEvents.reduce((x, d) => x + d.amount, 0),
+               divPending: b.divPending.map((d) => ({ time: d.time, amount: d.amount })),
                plans: u.plans || [], tsumitatePending: pendingTsumitate(u, now).length, realized: u.realized || 0, cost, value,
                unrealized: value - cost, assets, startBonus, bonusTotal, principal, total: assets - principal, holdings };
     }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
@@ -367,13 +471,14 @@
     // 持株比率: 各株の保有者を比率の高い順に
     stocks.forEach((s) => s.holders.sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "ja")));
     return { totalIssued: T, stocks, users, ipo: { open, cash: ipoCash },
-             trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now)), stocks, listInfo),
-             history: buildHistory(tradesAsc), tradeCount: tradesAsc.length, allTrades: tradesAsc, now,
+             trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now)), stocks, listInfo, divEvents),
+             history: buildHistory(tradesAsc, divEvents), tradeCount: tradesAsc.length, allTrades: tradesAsc, now,
+             dividends: divEvents, nextDividend: nextDividendTime(now),
              nextBonus: nextBonusDay(now), firstTime: Math.min(now, ...stocksArr.map((s) => s.createdAt || now)) };
   }
 
   // 最近の取引(ボーナス支給も混ぜて新しい順に50件)
-  function recentEvents(tradesAsc, nameOfUid, now, firstUserAt, stocks = [], listInfo = {}) {
+  function recentEvents(tradesAsc, nameOfUid, now, firstUserAt, stocks = [], listInfo = {}, divEvents = []) {
     const trades = tradesAsc.filter((t) => !t.listing).slice(-50).map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user }));
     for (const st of stocks) if (st.listAt != null && st.listAt <= now && st.listAt >= firstUserAt) {
       const N = listInfo[st.id]?.N || 0;
@@ -382,7 +487,13 @@
     trades.sort((a, b) => a.time - b.time);
     const from = Math.max(firstUserAt, trades.length === 50 ? trades[0].time : now - 60 * DAY);
     const bonuses = bonusEventsBetween(from, now).map((e) => ({ ...e, bonus: true }));
-    return [...trades, ...bonuses].sort((a, b) => b.time - a.time).slice(0, 50);
+    const divs = {};
+    for (const d of divEvents) if (d.time > from) {
+      const x = divs[d.time] || (divs[d.time] = { time: d.time, dividendSummary: true, stocks: new Set(), amount: 0 });
+      x.stocks.add(d.stock); x.amount += d.amount;
+    }
+    const divRows = Object.values(divs).map((x) => ({ ...x, stockCount: x.stocks.size }));
+    return [...trades, ...bonuses, ...divRows].sort((a, b) => b.time - a.time).slice(0, 50);
   }
 
   // ---------- 積立(ボーナス支給時の自動購入) ----------
@@ -505,7 +616,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+  window.KabuLogic = { DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
                        pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, bonusEventsBetween, activeCampaign, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };

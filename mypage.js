@@ -11,7 +11,7 @@
   const when = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const link = (id) => `<div class="name-scroll"><a class="stock-link" href="stock.html?id=${encodeURIComponent(id)}" title="${esc(id)}">${esc(id)}</a></div>`;
   const tile = (label, value, sub = "") => `<div><small>${label}</small><strong>${value}</strong>${sub ? `<em>${sub}</em>` : ""}</div>`;
-  const CARDS = ["#accountCard", "#summaryCard", "#rankCard", "#planSummaryCard", "#holdCard", "#resCard", "#chartSection", "#histCard", "#bonusCard"];
+  const CARDS = ["#accountCard", "#summaryCard", "#rankCard", "#planSummaryCard", "#holdCard", "#resCard", "#chartSection", "#histCard", "#divCard", "#bonusCard"];
 
   let state = null, me = null, filter = "all", showN = 50;
 
@@ -45,10 +45,11 @@
       tile("保有株の評価額", `${fmt(u.value)}pt`, "全部売ったときの金額"),
       tile("予約の前払い", `${fmt(u.reservedPaid)}pt`),
       tile("実現損益(売却済み)", signed(u.realized)),
+      tile("受け取った配当", signed(u.dividendTotal), "収支に含まれます"),
       tile("含み損益", signed(u.unrealized)),
       tile("元手", `${fmt(u.principal)}pt`),
     ].join("");
-    $("#principalNote").textContent = `元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取ったボーナス ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。`;
+    $("#principalNote").textContent = `元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取ったボーナス ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益と配当の合計です。`;
 
     // ランキングでの順位
     $("#ranks").innerHTML = `<table><thead><tr><th>期間</th><th class="num">順位</th><th class="num">収支率</th><th class="num">収支</th></tr></thead><tbody>
@@ -105,6 +106,15 @@
         <td class="num">${t.pnl != null ? signed(t.pnl) : ""}</td>
       </tr>`).join("") : '<tr><td colspan="7" class="muted">まだ取引はありません</td></tr>';
     $("#moreBtn").hidden = list.length <= showN;
+
+    // 配当
+    const divs = [...u.dividends].reverse();
+    $("#divTotal").textContent = `合計 ${fmt(u.dividendTotal)}pt`;
+    $("#divList").innerHTML = divs.length ? `<table><thead><tr><th>支払日</th><th>株</th><th class="num">対象株数</th><th class="num">1株あたり</th><th class="num">受取額</th></tr></thead><tbody>
+      ${divs.slice(0, 50).map((d) => `<tr><td>${when(d.time)}</td><td>${link(d.stock)}</td><td class="num">${fmt(d.qty)}株${d.held > d.qty ? `<br><small class="muted">保有${fmt(d.held)}株のうち(50%超の分は対象外)</small>` : ""}</td><td class="num">${fmt(d.perShare, 1)}pt</td><td class="num">${signed(d.amount)}</td></tr>`).join("")}
+      </tbody></table>` : '<p class="muted">まだ配当は受け取っていません。</p>';
+    $("#nextDivNote").textContent = state.nextDividend
+      ? `次回の配当: ${when(state.nextDividend)}。その24時間前(${when(state.nextDividend - 86400e3)})から持ち続けている株が対象です。` : "";
 
     // ボーナス
     const bonuses = L.bonusEventsBetween(u.createdAt, state.now).reverse();

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>株の詳細 - 界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-22">
+<link rel="stylesheet" href="style.css?v=20261202-24">
 </head>
 <body>
 <header>
@@ -24,6 +24,15 @@
   <section class="card wide" id="statsCard" hidden>
     <h2>株価と指標</h2>
     <div class="stat-grid" id="stats"></div>
+  </section>
+
+  <section class="card wide" id="divCard" hidden>
+    <h2>配当</h2>
+    <div class="stat-grid" id="divStats"></div>
+    <div id="divHistory"></div>
+    <p class="note">毎週水曜12:00に、支払時刻の24時間前から持ち続けている株に支払われます。1株あたりの配当は「24時間前の平均売却価格(その株を全部売ったときの1株あたりの金額) × 利回り」で、毎回0.7〜1.3倍の範囲でランダムに上下します。<br>
+    利回り(週・時価総額別): 1万pt未満 0.50% / 1万〜 0.60% / 3万〜 0.75% / 10万〜 0.90% / 30万〜 1.05% / 100万〜 1.20% / 300万〜 1.35% / 1000万〜 1.50%<br>
+    1人が発行株数の50%を超えて持っている場合、超えた分の株には配当は出ません(独占対策)。</p>
   </section>
 
   <section class="card wide" id="chartSection" hidden>
@@ -84,10 +93,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-22"></script>
-<script src="logic.js?v=20261202-22"></script>
-<script src="backend.js?v=20261202-22"></script>
-<script src="history-chart.js?v=20261202-22"></script>
-<script src="stock.js?v=20261202-22"></script>
+<script src="firebase-config.js?v=20261202-24"></script>
+<script src="logic.js?v=20261202-24"></script>
+<script src="backend.js?v=20261202-24"></script>
+<script src="history-chart.js?v=20261202-24"></script>
+<script src="stock.js?v=20261202-24"></script>
 </body>
 </html>

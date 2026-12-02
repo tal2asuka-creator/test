@@ -92,6 +92,30 @@
       ].join("");
     }
 
+    // 配当(上場済みのみ)
+    $("#divCard").hidden = !s.listed;
+    if (s.listed) {
+      const divs = state.dividends.filter((d) => d.stock === id);
+      const byTime = {};
+      for (const d of divs) {
+        const x = byTime[d.time] || (byTime[d.time] = { time: d.time, perShare: d.perShare, qty: 0, amount: 0, mine: 0 });
+        x.qty += d.qty; x.amount += d.amount;
+        if (d.key === myKey) x.mine += d.amount;
+      }
+      const hist = Object.values(byTime).sort((a, b) => b.time - a.time);
+      const myTotal = hist.reduce((a, x) => a + x.mine, 0);
+      $("#divStats").innerHTML = [
+        tile("配当利回り(目安)", `${(s.divYield * 100).toFixed(2)}%/週`, "今の時価総額での基準値"),
+        tile("1株あたり配当(目安)", `約${fmt(s.divPerShare, 1)}pt`, "平均売却価格 × 利回り。実際は0.7〜1.3倍で上下"),
+        tile("次回の配当日", state.nextDividend ? when(state.nextDividend) : "—", "24時間前から保有している株が対象"),
+        tile("前回の1株あたり配当", hist[0] ? `${fmt(hist[0].perShare, 1)}pt` : "—", hist[0] ? when(hist[0].time) : ""),
+        ...(u ? [tile("あなたが受け取った配当", `${fmt(myTotal)}pt`, "この株の累計")] : []),
+      ].join("");
+      $("#divHistory").innerHTML = hist.length ? `<table><thead><tr><th>支払日</th><th class="num">1株あたり配当</th><th class="num">対象株数</th><th class="num">支払総額</th>${u ? '<th class="num">あなたの受取</th>' : ""}</tr></thead><tbody>
+        ${hist.slice(0, 12).map((x) => `<tr><td>${when(x.time)}</td><td class="num">${fmt(x.perShare, 1)}pt</td><td class="num">${fmt(x.qty)}株</td><td class="num">${fmt(x.amount)}pt</td>${u ? `<td class="num">${x.mine ? fmt(x.mine) + "pt" : "—"}</td>` : ""}</tr>`).join("")}
+        </tbody></table>` : '<p class="muted">まだ配当の支払いはありません。</p>';
+    }
+
     // グラフ(上場済みのみ)
     $("#chartSection").hidden = !s.listed;
     if (s.listed && window.renderHistoryChart) window.renderHistoryChart(state, me);

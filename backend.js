@@ -35,6 +35,12 @@
     }
     return { ...ud, holdings, settled, cash };
   }
+  // まだ所持金に反映していない配当を反映する(ctx.divPending: [{ time, amount }] 画面の集計から)
+  function applyDividends(ud, ctx) {
+    let cash = ud.cash ?? L.INITIAL_CASH, until = ud.divUntil ?? 0;
+    for (const d of (ctx && ctx.divPending) || []) if (d.time > (ud.divUntil ?? 0)) { cash += d.amount; until = Math.max(until, d.time); }
+    return { ...ud, cash, divUntil: until };
+  }
   const checkListed = (sd) => {
     if (sd.listAt != null && Date.now() < sd.listAt) throw new Error("上場前の株は予約のみできます");
     if (sd.listAt != null && !sd.final) throw new Error("上場処理中です。数秒後にもう一度お試しください");
@@ -218,7 +224,7 @@
         return db.runTransaction(async (t) => {
           const u = await t.get(userRef);
           if (!u.exists) return null;
-          const ud = settleDoc(u.data(), ctx), now = Date.now();
+          const ud = applyDividends(settleDoc(u.data(), ctx), ctx), now = Date.now();
           const D = (ctx && ctx.openPaid) || 0;
           const pending = L.pendingTsumitate(ud, now);
           if (!pending.length) return null;
@@ -234,7 +240,7 @@
           const res = L.execTsumitate({ ...ud, cash: bonus.cash - D }, stockDocs, targets, pending.length);
           const touched = new Set(res.buys.map((b) => b.stockId));
           touched.forEach((id) => t.update(db.collection("stocks").doc(id), { issued: stockDocs[id].issued }));
-          t.update(userRef, { holdings: res.user.holdings, settled: ud.settled, cash: res.user.cash + D, realized: res.user.realized,
+          t.update(userRef, { holdings: res.user.holdings, settled: ud.settled, divUntil: ud.divUntil, cash: res.user.cash + D, realized: res.user.realized,
                               bonusUntil: bonus.bonusUntil, tsumitateUntil: pending[pending.length - 1] });
           res.buys.forEach((b, i) => t.set(db.collection("trades").doc(), {
             time: now + i, user, uid: auth.currentUser.uid, stock: b.stockId, side: "buy", qty: b.qty,
@@ -280,9 +286,9 @@
         return db.runTransaction(async (t) => {
           const u = await t.get(userRef);
           if (!u.exists) return;
-          const ud = settleDoc(u.data(), ctx);
+          const ud = applyDividends(settleDoc(u.data(), ctx), ctx);
           const bonus = L.applyBonus(ud, Date.now()); // ボーナスも同時に反映(所持金がマイナスにならないように)
-          t.update(userRef, { holdings: ud.holdings, settled: ud.settled, cash: bonus.cash, bonusUntil: bonus.bonusUntil });
+          t.update(userRef, { holdings: ud.holdings, settled: ud.settled, cash: bonus.cash, bonusUntil: bonus.bonusUntil, divUntil: ud.divUntil });
         });
       },
 
@@ -311,13 +317,13 @@
           if (!u.exists) throw new Error("ユーザーが見つかりません");
           if (!s.exists) throw new Error("株が見つかりません");
           checkListed(s.data());
-          const ud = settleDoc(u.data(), ctx);
+          const ud = applyDividends(settleDoc(u.data(), ctx), ctx);
           const bonus = L.applyBonus(ud, Date.now()); // 未反映のボーナスを所持金に加える
           const D = (ctx && ctx.openPaid) || 0;       // 予約の前払い分は使えない
           const r = L.calcTrade(s.data(), { ...ud, cash: bonus.cash - D }, stockId, side, qty);
           const holdings = { ...ud.holdings, [stockId]: r.holding };
           t.update(stockRef, { issued: r.issued });
-          t.update(userRef, { holdings, settled: ud.settled, cash: r.cash + D, realized: r.realized, bonusUntil: bonus.bonusUntil });
+          t.update(userRef, { holdings, settled: ud.settled, cash: r.cash + D, realized: r.realized, bonusUntil: bonus.bonusUntil, divUntil: ud.divUntil });
           t.set(db.collection("trades").doc(), { time: Date.now(), user, uid: auth.currentUser.uid, stock: stockId,
                                                  side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
           return r;
@@ -399,7 +405,7 @@
         const u0 = db.users[current];
         if (!u0) return null;
         const now = Date.now();
-        const u = Object.assign(u0, settleDoc(u0, ctx));
+        const u = Object.assign(u0, applyDividends(settleDoc(u0, ctx), ctx));
         const D = (ctx && ctx.openPaid) || 0;
         const pending = L.pendingTsumitate(u, now);
         if (!pending.length) return null;
@@ -442,7 +448,7 @@
       async settle(ctx) {
         const u = db.users[current];
         if (!u || !ctx?.unsettled?.length) return;
-        Object.assign(u, settleDoc(u, ctx));
+        Object.assign(u, applyDividends(settleDoc(u, ctx), ctx));
         const bonus = L.applyBonus(u, Date.now());
         u.cash = bonus.cash; u.bonusUntil = bonus.bonusUntil; save();
       },
@@ -461,7 +467,7 @@
         if (!u0) throw new Error("売買するにはログインしてください");
         if (!s) throw new Error("株が見つかりません");
         checkListed(s);
-        const u = Object.assign(u0, settleDoc(u0, ctx));
+        const u = Object.assign(u0, applyDividends(settleDoc(u0, ctx), ctx));
         const bonus = L.applyBonus(u, Date.now());
         const D = (ctx && ctx.openPaid) || 0;
         const r = L.calcTrade(s, { ...u, cash: bonus.cash - D }, stockId, side, qty);

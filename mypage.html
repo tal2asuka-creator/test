@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>マイページ - 界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-22">
+<link rel="stylesheet" href="style.css?v=20261202-24">
 </head>
 <body>
 <header>
@@ -92,6 +92,12 @@
     <p><button type="button" id="moreBtn" class="plain" hidden>さらに表示</button></p>
   </section>
 
+  <section class="card wide" id="divCard" hidden>
+    <h2>受け取った配当 <small id="divTotal"></small></h2>
+    <div id="divList"></div>
+    <p class="note" id="nextDivNote"></p>
+  </section>
+
   <section class="card wide" id="bonusCard" hidden>
     <h2>受け取ったボーナス <small id="bonusTotal"></small></h2>
     <ul id="bonusList" class="plain-list"></ul>
@@ -105,10 +111,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-22"></script>
-<script src="logic.js?v=20261202-22"></script>
-<script src="backend.js?v=20261202-22"></script>
-<script src="history-chart.js?v=20261202-22"></script>
-<script src="mypage.js?v=20261202-22"></script>
+<script src="firebase-config.js?v=20261202-24"></script>
+<script src="logic.js?v=20261202-24"></script>
+<script src="backend.js?v=20261202-24"></script>
+<script src="history-chart.js?v=20261202-24"></script>
+<script src="mypage.js?v=20261202-24"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@ const myUser = () => state && me ? state.users.find((u) => u.name === me) : null
 const drawChart = (force) => state && window.renderHistoryChart && window.renderHistoryChart(state, me, force);
 
 const pageOpenedAt = Date.now();
-let bonusSeen = 0;
+let bonusSeen = 0, divSeen = 0;
 function onState(s, err) {
   if (err) { toast("データベースに接続できません: " + err.message); return; }
   state = s; render(); drawChart(); maybeRunTsumitate(); maybeListing();
@@ -27,6 +27,13 @@ function onState(s, err) {
   if (ev.length > bonusSeen) {
     const e = ev[ev.length - 1];
     bonusSeen = ev.length; toast(`${e.label} ${fmt(e.amount)}pt が全員に支給されました!`);
+  }
+  // 配当の支払い(ページを開いている間)
+  const u = myUser();
+  const myNewDivs = u ? u.dividends.filter((d) => d.time > pageOpenedAt) : [];
+  if (myNewDivs.length > divSeen) {
+    divSeen = myNewDivs.length;
+    toast(`配当金を受け取りました: 合計 ${fmt(myNewDivs.reduce((a, d) => a + d.amount, 0))}pt`);
   }
 }
 
@@ -54,7 +61,7 @@ function whenText(t) {
   }
   return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${hm}${rest ? `(${rest})` : ""}`;
 }
-const myCtx = () => { const u = myUser(); return u ? { openPaid: u.openPaid, unsettled: u.unsettled } : null; };
+const myCtx = () => { const u = myUser(); return u ? { openPaid: u.openPaid, unsettled: u.unsettled, divPending: u.divPending } : null; };
 
 // 上場前の株: 予約の見積もり
 function reserveEstimate(stock, qty) {
@@ -124,6 +131,7 @@ function holdersHtml(s) {
 function render() {
   const u = myUser();
   const nb = state.nextBonus;
+  if (state.nextDividend) { const d = new Date(state.nextDividend); $("#nextDividend").textContent = `次回: ${d.getMonth() + 1}/${d.getDate()}(水) 12:00`; }
   $("#nextBonus").textContent = `次回: ${nb.today ? "今日" : `${nb.month}/${nb.date}`}(日)のどこか`;
   // 期間限定キャンペーンの案内(終了後は自動で非表示)
   const c = L.activeCampaign(state.now), cb = $("#campaignBar");
@@ -161,7 +169,7 @@ function render() {
     <tr>
       <td>${i + 1}</td>
       <td class="name-cell"><div class="name-scroll"><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="${esc(s.name)}(押すと詳細・取引履歴を表示)">${esc(s.name)}</a></div>${s.creator ? `<div class="name-scroll"><small class="muted">by ${esc(s.creator)}</small></div>` : ""}</td>
-      <td class="num"><strong>${fmt(s.price)}pt</strong></td>
+      <td class="num"><strong>${fmt(s.price)}pt</strong><br><small class="muted" title="今の時価総額での配当利回りの目安(週)。実際は0.7〜1.3倍で上下します">配当 約${(s.divYield * 100).toFixed(1)}%/週</small></td>
       <td class="num">${signedPct(s.dayPct)}</td>
       <td class="num">${signedPct(s.weekPct)}</td>
       <td class="num">${signedPct(s.monthPct)}</td>
@@ -188,6 +196,7 @@ function render() {
   $("#tradeList").innerHTML = state.trades.length ? state.trades.map((t) => {
     const time = new Date(t.time).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     if (t.listingSummary) return `<li class="listing-row"><span class="muted">${time}</span> <b>「${esc(t.stock)}」が上場しました</b>(予約 ${t.qty.toLocaleString()}株 / 上場時株価 ${fmt(t.price)}pt)</li>`;
+    if (t.dividendSummary) return `<li class="bonus-row"><span class="muted">${time}</span> <b>配当</b>: ${t.stockCount}銘柄の株主に合計 ${fmt(t.amount)}pt の配当金が支払われました</li>`;
     if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>${esc(t.label || "週末ボーナス")}</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
     // 誰が売買したかは表示しない(手の内が分からないように)。自分の取引だけ「(あなた)」と表示
     const mine = me && t.user === me;
