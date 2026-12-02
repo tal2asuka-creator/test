@@ -105,3 +105,9 @@ th.num { text-align: right; }
 .listing-row { background: #eefaf3; }
 .trade { flex-wrap: wrap; }
 #stockTable td:last-child { white-space: normal; min-width: 220px; max-width: 300px; }
+.help-btn { font-size: 13px; white-space: nowrap; }
+.ipo-help { background: #fffdf5; border: 1px solid #f0e3b8; border-radius: 8px; padding: 10px 14px; margin: 4px 0 10px; font-size: 13px; line-height: 1.7; }
+.ipo-help ul { margin: 4px 0 6px; padding-left: 1.3em; }
+.ipo-help .ex-mini { background: #fff; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; color: #374151; }
+.ipo-help a { color: #2b5cd6; margin-right: 12px; }
+.ipo-help button { padding: 2px 10px; font-size: 12px; }

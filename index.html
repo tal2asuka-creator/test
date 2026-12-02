@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-12">
+<link rel="stylesheet" href="style.css?v=20261202-13">
 </head>
 <body>
 <header>
@@ -47,16 +47,31 @@
   <section class="card wide">
     <div class="head">
       <h2>株の一覧 <small id="totalIssued"></small></h2>
+      <div class="inline">
+      <button type="button" id="ipoHelpBtn" class="plain help-btn" aria-expanded="false">? 新規登録・上場のルール</button>
       <form id="stockForm" class="inline">
         <input id="stockName" maxlength="30" placeholder="新しい株の名前" required>
         <button>株を新規登録</button>
       </form>
+      </div>
+    </div>
+    <div id="ipoHelp" class="ipo-help" hidden>
+      <strong>株の新規登録と上場のルール</strong>
+      <ul>
+        <li>登録した株は<b>3日後に上場</b>します。上場するまでは売買できず、<b>予約</b>だけができます(株数は上場まで何度でも変更・取消できます)。</li>
+        <li>予約の代金は<b>前払い</b>です。予約株数の合計を1人で全部買う金額を、各ユーザーの予約株数の割合で分担します(全員同じ平均単価)。</li>
+        <li>他の人の予約が増えると平均単価が上がり、前払い額も増えて所持金から差し引かれます。払えなくなった分は<b>予約株数が自動で減ります</b>。予約が減ったときは差額が所持金に戻ります。</li>
+        <li>上場すると予約した株を受け取ります。上場時の株価は <b>100pt + 予約株数の合計</b> です。</li>
+      </ul>
+      <div class="ex-mini">例: Aさん100株・Bさん300株(合計400株)→ 400株を1人で買うと119,800pt → 平均単価299.5pt。Aさんは29,950pt、Bさんは89,850ptを前払い。上場時の株価は500pt。</div>
+      <a href="rules.html#ipo">ルール説明ページで詳しく見る →</a>
+      <button type="button" id="ipoHelpClose" class="plain">閉じる</button>
     </div>
     <table id="stockTable">
       <thead><tr><th>#</th><th>株</th><th>株価</th><th>前日比</th><th>先週比</th><th>1ヶ月前比</th><th>時価総額</th><th>発行株数</th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="note"><b>新しく登録した株は3日後に上場します。</b>それまでは「予約」だけができ、予約株数の合計を1人で買う金額を、予約株数の割合で全員が分担して前払いします(他の人の予約が増えると前払い額も増え、払えなくなった分は予約株数が自動で減ります)。上場すると予約した株を受け取り、上場時の株価は 100pt + 予約株数の合計 になります。<br>
+    <p class="note"><b>新しく登録した株は3日後に上場し、それまでは予約のみできます</b>(詳しくは右上の「? 新規登録・上場のルール」)。<br>
 株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。前日比・先週比・1ヶ月前比は24時間前・7日前・1ヶ月前の株価との比較です(その後に登録された株は初値100ptと比較)。時価総額 = 株価 × 発行株数。株名を押すとその株のグラフを表示します。持株比率 = その人の保有株数 ÷ その株の発行株数(青があなたの分)。</p>
   </section>
 
@@ -129,10 +144,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-12"></script>
-<script src="logic.js?v=20261202-12"></script>
-<script src="backend.js?v=20261202-12"></script>
-<script src="history-chart.js?v=20261202-12"></script>
-<script src="app.js?v=20261202-12"></script>
+<script src="firebase-config.js?v=20261202-13"></script>
+<script src="logic.js?v=20261202-13"></script>
+<script src="backend.js?v=20261202-13"></script>
+<script src="history-chart.js?v=20261202-13"></script>
+<script src="app.js?v=20261202-13"></script>
 </body>
 </html>

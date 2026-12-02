@@ -323,6 +323,14 @@ async function maybeRunTsumitate() {
 }
 
 // ---------- イベント ----------
+// 新規登録・上場のルール(株の一覧の登録ボタン左)
+const toggleIpoHelp = (open) => {
+  $("#ipoHelp").hidden = !open;
+  $("#ipoHelpBtn").setAttribute("aria-expanded", String(open));
+};
+$("#ipoHelpBtn").addEventListener("click", () => toggleIpoHelp($("#ipoHelp").hidden));
+$("#ipoHelpClose").addEventListener("click", () => toggleIpoHelp(false));
+
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const act = e.submitter?.dataset.act || "login";
