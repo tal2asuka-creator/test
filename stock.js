@@ -59,7 +59,7 @@
 
     // 見出し
     $("#stockHead").innerHTML = `
-      <h2 class="stock-title">${esc(s.name)} ${s.listed ? '<span class="badge listed">上場中</span>' : '<span class="badge">上場前</span>'}</h2>
+      <h2 class="stock-title">${esc(s.name)} ${s.listed ? '<span class="badge listed">上場中</span>' : '<span class="badge">上場前</span>'}${s.category ? ` <span class="cat-badge">${esc(s.category)}</span>` : ""}</h2>
       <p class="muted">登録: ${when(s.createdAt)}${s.creator ? `(by ${esc(s.creator)})` : ""}${s.listAt != null ? ` / 上場${s.listed ? "" : "予定"}: ${when(s.listAt)}` : ""}</p>`;
 
     const rows = buildRows(myKey);

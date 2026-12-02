@@ -103,6 +103,15 @@
     return s;
   }
 
+  // カテゴリー名の整形と検証(1〜20文字、「/」不可)
+  const MAX_CATEGORY = 20;
+  function cleanCategory(v) {
+    if (typeof v !== "string") return null;
+    const s = v.trim().replace(/\s+/g, " ");
+    if (!s || s.length > MAX_CATEGORY || s.includes("/")) return null;
+    return s;
+  }
+
   const priceOf = (issued) => BASE_PRICE + PRICE_STEP * issued;
   const buyCost = (issued, q) => q * priceOf(issued) + PRICE_STEP * q * (q - 1) / 2;
   const sellRevenue = (issued, q) => q * priceOf(issued) - PRICE_STEP * q * (q + 1) / 2;
@@ -470,7 +479,9 @@
 
     // 持株比率: 各株の保有者を比率の高い順に
     stocks.forEach((s) => s.holders.sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "ja")));
-    return { totalIssued: T, stocks, users, ipo: { open, cash: ipoCash },
+    // カテゴリー一覧(どれかの株に付いているもの = 既存のカテゴリー)
+    const categories = [...new Set(stocksArr.map((st) => st.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja"));
+    return { totalIssued: T, stocks, users, categories, ipo: { open, cash: ipoCash },
              trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now)), stocks, listInfo, divEvents),
              history: buildHistory(tradesAsc, divEvents), tradeCount: tradesAsc.length, allTrades: tradesAsc, now,
              dividends: divEvents, nextDividend: nextDividendTime(now),
@@ -616,7 +627,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+  window.KabuLogic = { MAX_CATEGORY, cleanCategory, DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
                        pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, bonusEventsBetween, activeCampaign, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };

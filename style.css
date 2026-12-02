@@ -145,3 +145,10 @@ a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
 .name-scroll::-webkit-scrollbar-thumb { background: #cbd0d8; border-radius: 2px; }
 #holdings .name-scroll, #reservations .name-scroll, #histTable .name-scroll { max-width: 160px; }
 .stock-title { overflow-wrap: anywhere; }
+/* カテゴリー */
+.cat-badge { display: inline-block; font-size: 11px; background: #f1ecff; color: #5b3cc4; border: 1px solid #ddd2fb; border-radius: 10px; padding: 0 7px; margin-top: 2px; }
+.cat-set-btn { font-size: 11px; padding: 1px 7px; margin-top: 2px; background: #fff; color: #5b3cc4; border: 1px dashed #b9a7f3; }
+.cat-filter { font-size: 13px; padding: 3px 6px; margin-left: 8px; font-weight: normal; }
+.cat-select { max-width: 170px; }
+.cat-new { width: 150px; }
+.cat-panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #f8f5ff; border: 1px solid #ddd2fb; border-radius: 8px; padding: 8px 12px; margin: 4px 0 10px; font-size: 14px; }

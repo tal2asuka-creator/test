@@ -81,7 +81,7 @@ function pendingRow(s, i, u, kept) {
   return `
     <tr>
       <td>${i + 1}</td>
-      <td class="name-cell"><div class="name-scroll"><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="${esc(s.name)}(押すと詳細を表示)">${esc(s.name)}</a></div>${s.creator ? `<div class="name-scroll"><small class="muted">by ${esc(s.creator)}</small></div>` : ""}</td>
+      <td class="name-cell"><div class="name-scroll"><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="${esc(s.name)}(押すと詳細を表示)">${esc(s.name)}</a></div>${catHtml(s)}${s.creator ? `<div class="name-scroll"><small class="muted">by ${esc(s.creator)}</small></div>` : ""}</td>
       <td>${whenText(s.listAt)}</td>
       <td class="num"><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
       <td class="num">${fmt(s.listPriceEst)}pt</td>
@@ -149,7 +149,8 @@ function render() {
   const held = Object.fromEntries((u?.holdings || []).map((h) => [h.stockId, h.qty]));
 
   // 株テーブル(入力中の値は保持)
-  const listedStocks = sortStocks(state.stocks.filter((s) => s.listed));
+  renderCategoryControls();
+  const listedStocks = sortStocks(state.stocks.filter((s) => s.listed && catMatch(s)));
   updateSortMarks();
   const pendingStocks = state.stocks.filter((s) => !s.listed).sort((a, b) => a.listAt - b.listAt);
   $("#totalIssued").textContent = `発行株数合計 ${state.totalIssued.toLocaleString()}株 / ${listedStocks.length}銘柄`;
@@ -168,7 +169,7 @@ function render() {
     return `
     <tr>
       <td>${i + 1}</td>
-      <td class="name-cell"><div class="name-scroll"><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="${esc(s.name)}(押すと詳細・取引履歴を表示)">${esc(s.name)}</a></div>${s.creator ? `<div class="name-scroll"><small class="muted">by ${esc(s.creator)}</small></div>` : ""}</td>
+      <td class="name-cell"><div class="name-scroll"><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="${esc(s.name)}(押すと詳細・取引履歴を表示)">${esc(s.name)}</a></div>${catHtml(s)}${s.creator ? `<div class="name-scroll"><small class="muted">by ${esc(s.creator)}</small></div>` : ""}</td>
       <td class="num"><strong>${fmt(s.price)}pt</strong><br><small class="muted" title="今の時価総額での配当利回りの目安(週)。実際は0.7〜1.3倍で上下します">配当 約${(s.divYield * 100).toFixed(1)}%/週</small></td>
       <td class="num">${signedPct(s.dayPct)}</td>
       <td class="num">${signedPct(s.weekPct)}</td>
@@ -184,7 +185,7 @@ function render() {
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>
     </tr>`;
-  }).join("") : `<tr><td colspan="9" class="muted">${pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
+  }).join("") : `<tr><td colspan="9" class="muted">${catFilter ? "このカテゴリーの上場済みの株はありません。" : pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
   opened.forEach((id) => { const d = document.querySelector(`.stock-table details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 「あなたの収支」はマイページ(mypage.html)に移動
@@ -316,6 +317,88 @@ async function maybeRunTsumitate() {
   tsumitateRunning = false;
 }
 
+// ---------- カテゴリー ----------
+const NEW_CAT = "__new__";
+let catFilter = "";
+try { catFilter = localStorage.getItem("kabu-cat-filter") || ""; } catch {}
+let catTarget = null; // カテゴリーを設定中の株
+
+// 株名の下に表示するカテゴリー(未設定ならログイン中は設定ボタン)
+function catHtml(s) {
+  if (s.category) return `<div class="name-scroll"><span class="cat-badge" title="カテゴリー">${esc(s.category)}</span></div>`;
+  return me ? `<div><button type="button" class="cat-set-btn" data-cat-set="${esc(s.id)}">カテゴリーを設定</button></div>`
+            : '<div><small class="muted">カテゴリー未設定</small></div>';
+}
+const catMatch = (s) => !catFilter || (catFilter === "__none__" ? !s.category : s.category === catFilter);
+
+// カテゴリーの選択肢(既存 + 新しいカテゴリー)。選択中の値は保持
+function fillCategorySelect(sel) {
+  const key = state.categories.join("\n");
+  if (sel.dataset.key === key) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">カテゴリーを選択</option>' + state.categories.map(() => "<option></option>").join("")
+    + `<option value="${NEW_CAT}">+ 新しいカテゴリーを作る</option>`;
+  state.categories.forEach((c, i) => { sel.options[i + 1].value = c; sel.options[i + 1].textContent = c; });
+  sel.dataset.key = key;
+  sel.value = cur && (cur === NEW_CAT || state.categories.includes(cur)) ? cur : "";
+}
+// 選択中のカテゴリー(新しいカテゴリーなら入力欄の値)
+function categoryValue(selId) {
+  const sel = $(selId);
+  return sel.value === NEW_CAT ? $("#" + sel.dataset.newInput).value : sel.value;
+}
+function renderCategoryControls() {
+  fillCategorySelect($("#stockCategory"));
+  fillCategorySelect($("#catSetSelect"));
+  $("#stockCategory").disabled = !me;
+  // 絞り込み
+  const f = $("#catFilter");
+  const key = state.categories.join("\n");
+  if (f.dataset.key !== key) {
+    f.innerHTML = '<option value="">すべてのカテゴリー</option>' + state.categories.map(() => "<option></option>").join("")
+      + '<option value="__none__">カテゴリー未設定</option>';
+    state.categories.forEach((c, i) => { f.options[i + 1].value = c; f.options[i + 1].textContent = c; });
+    f.dataset.key = key;
+  }
+  if (catFilter && catFilter !== "__none__" && !state.categories.includes(catFilter)) catFilter = "";
+  f.value = catFilter;
+  if (catTarget && !state.stocks.some((s) => s.id === catTarget && !s.category)) closeCatPanel();
+}
+// 「+ 新しいカテゴリーを作る」を選んだら入力欄を出す
+document.querySelectorAll(".cat-select").forEach((sel) => sel.addEventListener("change", () => {
+  const inp = $("#" + sel.dataset.newInput);
+  inp.hidden = sel.value !== NEW_CAT;
+  if (!inp.hidden) inp.focus();
+}));
+$("#catFilter").addEventListener("change", (e) => {
+  catFilter = e.target.value;
+  try { localStorage.setItem("kabu-cat-filter", catFilter); } catch {}
+  if (state) render();
+});
+// 既存の株のカテゴリー設定
+function closeCatPanel() { catTarget = null; $("#catSetPanel").hidden = true; }
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cat-set]");
+  if (!b) return;
+  catTarget = b.dataset.catSet;
+  $("#catSetName").textContent = catTarget;
+  $("#catSetSelect").value = ""; $("#catSetNew").value = ""; $("#catSetNew").hidden = true;
+  $("#catSetPanel").hidden = false;
+  $("#catSetPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+$("#catSetCancel").addEventListener("click", closeCatPanel);
+$("#catSetOk").addEventListener("click", async () => {
+  if (!catTarget) return;
+  const target = catTarget, btn = $("#catSetOk"); btn.disabled = true;
+  try {
+    const c = categoryValue("#catSetSelect");
+    await backend.setCategory(target, c);
+    toast(`「${target}」のカテゴリーを「${L.cleanCategory(c)}」に設定しました`);
+    closeCatPanel();
+  } catch (err) { toast(err.message); }
+  btn.disabled = false;
+});
+
 // ---------- 株の一覧の並び替え ----------
 // 見出しを押すたびに 降順 → 昇順 → 元の順(発行株数の多い順) と切り替わる
 let sortKey = null, sortDir = -1;
@@ -414,9 +497,9 @@ $("#renameForm").addEventListener("submit", async (e) => {
 $("#stockForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    const r = await backend.registerStock($("#stockName").value);
+    const r = await backend.registerStock($("#stockName").value, categoryValue("#stockCategory"));
     toast(`株「${r.id}」を登録しました。3日後に上場します(それまでは予約のみ)`);
-    $("#stockName").value = "";
+    $("#stockName").value = ""; $("#stockCategory").value = ""; $("#stockCategoryNew").value = ""; $("#stockCategoryNew").hidden = true;
   } catch (err) { toast(err.message); }
 });
 

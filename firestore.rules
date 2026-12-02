@@ -33,7 +33,10 @@ service cloud.firestore {
         && request.resource.data.issued == 0
         && request.resource.data.reservations.size() == 0
         && request.resource.data.listAt is number
-        && request.resource.data.listAt >= request.time.toMillis() + 259200000 - 600000;
+        && request.resource.data.listAt >= request.time.toMillis() + 259200000 - 600000
+        && request.resource.data.category is string
+        && request.resource.data.category.size() >= 1
+        && request.resource.data.category.size() <= 20;
       allow update: if signedIn() && (
         // 売買: 発行株数のみ変更。上場前・上場処理前の株は不可
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued'])
@@ -45,6 +48,12 @@ service cloud.firestore {
           && resource.data.get('listAt', null) != null
           && request.time.toMillis() < resource.data.listAt
           && request.resource.data.reservations.diff(resource.data.get('reservations', {})).affectedKeys().hasOnly([request.auth.uid]))
+        // カテゴリー: 未設定の株に一度だけ設定できる(以後は変更不可)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category'])
+          && resource.data.get('category', null) == null
+          && request.resource.data.category is string
+          && request.resource.data.category.size() >= 1
+          && request.resource.data.category.size() <= 20)
         // 上場処理: 上場時刻以降に一度だけ、割当と発行株数を確定
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued', 'final'])
           && resource.data.get('listAt', null) != null

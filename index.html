@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-24">
+<link rel="stylesheet" href="style.css?v=20261203-1">
 </head>
 <body>
 <header>
@@ -70,14 +70,25 @@
 
   <section class="card wide">
     <div class="head">
-      <h2>株の一覧 <small id="totalIssued"></small></h2>
+      <h2>株の一覧 <small id="totalIssued"></small>
+        <select id="catFilter" class="cat-filter" title="カテゴリーで絞り込み"></select></h2>
       <div class="inline">
       <button type="button" id="ipoHelpBtn" class="plain help-btn" aria-expanded="false"> 新規登録・上場のルール</button>
       <form id="stockForm" class="inline">
         <input id="stockName" maxlength="30" placeholder="新しい株の名前" required>
+        <select id="stockCategory" class="cat-select" data-new-input="stockCategoryNew" title="カテゴリー"></select>
+        <input id="stockCategoryNew" class="cat-new" maxlength="20" placeholder="新しいカテゴリー名" hidden>
         <button>株の上場登録</button>
       </form>
       </div>
+    </div>
+    <div id="catSetPanel" class="cat-panel" hidden>
+      <span>「<b id="catSetName"></b>」のカテゴリーを設定:</span>
+      <select id="catSetSelect" class="cat-select" data-new-input="catSetNew"></select>
+      <input id="catSetNew" class="cat-new" maxlength="20" placeholder="新しいカテゴリー名" hidden>
+      <button type="button" id="catSetOk">設定する</button>
+      <button type="button" id="catSetCancel" class="plain">キャンセル</button>
+      <small class="muted">※ 一度設定すると変更できません</small>
     </div>
     <div id="ipoHelp" class="ipo-help" hidden>
       <strong>株の新規登録と上場のルール</strong>
@@ -162,10 +173,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-24"></script>
-<script src="logic.js?v=20261202-24"></script>
-<script src="backend.js?v=20261202-24"></script>
-<script src="history-chart.js?v=20261202-24"></script>
-<script src="app.js?v=20261202-24"></script>
+<script src="firebase-config.js?v=20261203-1"></script>
+<script src="logic.js?v=20261203-1"></script>
+<script src="backend.js?v=20261203-1"></script>
+<script src="history-chart.js?v=20261203-1"></script>
+<script src="app.js?v=20261203-1"></script>
 </body>
 </html>

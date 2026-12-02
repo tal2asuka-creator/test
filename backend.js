@@ -5,7 +5,8 @@
 //   register(name, password) / login(name, password) / logout()
 //   rename(newName)          … ログイン中のユーザー名を変更
 //   changePassword(cur, new) … ログイン中のユーザーのパスワードを変更
-//   registerStock(name) / trade(stockId, side, qty)
+//   registerStock(name, category) / trade(stockId, side, qty)
+//   setCategory(stockId, category) … カテゴリー未設定の株に設定(一度だけ)
 //   reserve(stockId, qty)    … 上場前の株の予約株数を設定(0で取消)
 //   freeze(stockId, alloc)   … 上場時刻を過ぎた株の割当を確定
 //   settle(ctx)              … 上場時の割当を本人のデータに反映
@@ -41,6 +42,11 @@
     for (const d of (ctx && ctx.divPending) || []) if (d.time > (ud.divUntil ?? 0)) { cash += d.amount; until = Math.max(until, d.time); }
     return { ...ud, cash, divUntil: until };
   }
+  const checkCategory = (raw) => {
+    const c = L.cleanCategory(raw);
+    if (!c) throw new Error(`カテゴリーを選ぶか、新しいカテゴリー名を1〜${L.MAX_CATEGORY}文字で入力してください(「/」は使えません)`);
+    return c;
+  };
   const checkListed = (sd) => {
     if (sd.listAt != null && Date.now() < sd.listAt) throw new Error("上場前の株は予約のみできます");
     if (sd.listAt != null && !sd.final) throw new Error("上場処理中です。数秒後にもう一度お試しください");
@@ -292,16 +298,29 @@
         });
       },
 
-      async registerStock(rawName) {
+      async setCategory(stockId, rawCategory) {
+        if (!current || !auth.currentUser) throw new Error("カテゴリーを設定するにはログインしてください");
+        const category = checkCategory(rawCategory);
+        const ref = db.collection("stocks").doc(stockId);
+        return db.runTransaction(async (t) => {
+          const s = await t.get(ref);
+          if (!s.exists) throw new Error("株が見つかりません");
+          if (s.data().category) throw new Error(`この株のカテゴリーはすでに「${s.data().category}」に決まっています`);
+          t.update(ref, { category });
+        });
+      },
+
+      async registerStock(rawName, rawCategory) {
         if (!current) throw new Error("株を登録するにはログインしてください");
         const name = L.cleanName(rawName);
         if (!name) throw new Error(`株の名前は1〜${L.MAX_NAME}文字で入力してください(「/」は使えません)`);
+        const category = checkCategory(rawCategory);
         const ref = db.collection("stocks").doc(name);
         return db.runTransaction(async (t) => {
           if ((await t.get(ref)).exists) throw new Error("同じ名前の株がすでにあります");
           const now = Date.now();
           t.set(ref, { creator: current, creatorUid: auth.currentUser.uid, createdAt: now, issued: 0,
-                       listAt: now + L.LISTING_DELAY, reservations: {} });
+                       listAt: now + L.LISTING_DELAY, reservations: {}, category });
           return { id: name };
         });
       },
@@ -452,14 +471,22 @@
         const bonus = L.applyBonus(u, Date.now());
         u.cash = bonus.cash; u.bonusUntil = bonus.bonusUntil; save();
       },
-      async registerStock(rawName) {
+      async setCategory(stockId, rawCategory) {
+        if (!db.users[current]) throw new Error("カテゴリーを設定するにはログインしてください");
+        const category = checkCategory(rawCategory), sd = db.stocks[stockId];
+        if (!sd) throw new Error("株が見つかりません");
+        if (sd.category) throw new Error(`この株のカテゴリーはすでに「${sd.category}」に決まっています`);
+        sd.category = category; save();
+      },
+      async registerStock(rawName, rawCategory) {
         if (!current) throw new Error("株を登録するにはログインしてください");
         const name = L.cleanName(rawName);
         if (!name) throw new Error(`株の名前は1〜${L.MAX_NAME}文字で入力してください(「/」は使えません)`);
+        const category = checkCategory(rawCategory);
         if (db.stocks[name]) throw new Error("同じ名前の株がすでにあります");
         const now = Date.now();
         db.stocks[name] = { creator: current, creatorUid: db.users[current].uid, createdAt: now, issued: 0,
-                            listAt: now + L.LISTING_DELAY, reservations: {} }; save();
+                            listAt: now + L.LISTING_DELAY, reservations: {}, category }; save();
         return { id: name };
       },
       async trade(stockId, side, qty, ctx) {
