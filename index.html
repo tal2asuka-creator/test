@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-11">
+<link rel="stylesheet" href="style.css?v=20261202-12">
 </head>
 <body>
 <header>
@@ -56,7 +56,8 @@
       <thead><tr><th>#</th><th>株</th><th>株価</th><th>前日比</th><th>先週比</th><th>1ヶ月前比</th><th>時価総額</th><th>発行株数</th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="note">株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。前日比・先週比・1ヶ月前比は24時間前・7日前・1ヶ月前の株価との比較です(その後に登録された株は初値100ptと比較)。時価総額 = 株価 × 発行株数。株名を押すとその株のグラフを表示します。持株比率 = その人の保有株数 ÷ その株の発行株数(青があなたの分)。</p>
+    <p class="note"><b>新しく登録した株は3日後に上場します。</b>それまでは「予約」だけができ、予約株数の合計を1人で買う金額を、予約株数の割合で全員が分担して前払いします(他の人の予約が増えると前払い額も増え、払えなくなった分は予約株数が自動で減ります)。上場すると予約した株を受け取り、上場時の株価は 100pt + 予約株数の合計 になります。<br>
+株価は需要と供給で決まります: 初値100ptから、1株買われるごとに1pt上がり、1株売られるごとに1pt下がります。まとめて売買すると1株ごとに値段が動きながら約定します。前日比・先週比・1ヶ月前比は24時間前・7日前・1ヶ月前の株価との比較です(その後に登録された株は初値100ptと比較)。時価総額 = 株価 × 発行株数。株名を押すとその株のグラフを表示します。持株比率 = その人の保有株数 ÷ その株の発行株数(青があなたの分)。</p>
   </section>
 
   <section class="card wide">
@@ -128,10 +129,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-11"></script>
-<script src="logic.js?v=20261202-11"></script>
-<script src="backend.js?v=20261202-11"></script>
-<script src="history-chart.js?v=20261202-11"></script>
-<script src="app.js?v=20261202-11"></script>
+<script src="firebase-config.js?v=20261202-12"></script>
+<script src="logic.js?v=20261202-12"></script>
+<script src="backend.js?v=20261202-12"></script>
+<script src="history-chart.js?v=20261202-12"></script>
+<script src="app.js?v=20261202-12"></script>
 </body>
 </html>

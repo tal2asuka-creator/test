@@ -5,6 +5,9 @@
 //   register(name, password) / login(name, password) / logout()
 //   rename(newName)          … ログイン中のユーザー名を変更
 //   registerStock(name) / trade(stockId, side, qty)
+//   reserve(stockId, qty)    … 上場前の株の予約株数を設定(0で取消)
+//   freeze(stockId, alloc)   … 上場時刻を過ぎた株の割当を確定
+//   settle(ctx)              … 上場時の割当を本人のデータに反映
 //   savePlans(plans)         … 積立設定を保存
 //   runTsumitate(getTargets) … 未実行の積立があれば実行(getTargets(plans) → 購入予定)   … ログイン中のユーザーとして実行
 (function () {
@@ -18,6 +21,24 @@
     return name;
   }
   // 新規ユーザー: 初期資金 = 100,000pt + 最古参ユーザーがこれまでに受け取ったボーナス
+  // 上場済みの株の割当(予約分)を、まだ本人のデータに反映していなければ反映する
+  // ctx.unsettled: [{ stockId, qty, paid }](画面の集計から)
+  function settleDoc(ud, ctx) {
+    const holdings = { ...(ud.holdings || {}) }, settled = { ...(ud.settled || {}) };
+    let cash = ud.cash ?? L.INITIAL_CASH;
+    for (const x of (ctx && ctx.unsettled) || []) {
+      if (settled[x.stockId]) continue;
+      const h = holdings[x.stockId] || { qty: 0, cost: 0 };
+      holdings[x.stockId] = { qty: h.qty + x.qty, cost: h.cost + x.paid };
+      cash -= x.paid; settled[x.stockId] = true;
+    }
+    return { ...ud, holdings, settled, cash };
+  }
+  const checkListed = (sd) => {
+    if (sd.listAt != null && Date.now() < sd.listAt) throw new Error("上場前の株は予約のみできます");
+    if (sd.listAt != null && !sd.final) throw new Error("上場処理中です。数秒後にもう一度お試しください");
+  };
+
   const newUserDoc = (oldestCreatedAt, extra) => {
     const now = Date.now();
     const startBonus = L.catchUpBonus(oldestCreatedAt, now);
@@ -174,30 +195,77 @@
         });
       },
 
-      async runTsumitate(getTargets) {
+      async runTsumitate(getTargets, ctx) {
         if (!current || !auth.currentUser) return null;
         const user = current, userRef = db.collection("users").doc(user);
         return db.runTransaction(async (t) => {
           const u = await t.get(userRef);
           if (!u.exists) return null;
-          const ud = u.data(), now = Date.now();
+          const ud = settleDoc(u.data(), ctx), now = Date.now();
+          const D = (ctx && ctx.openPaid) || 0;
           const pending = L.pendingTsumitate(ud, now);
           if (!pending.length) return null;
           const targets = getTargets(ud.plans);
           const ids = [...new Set(targets.map((x) => x.stockId))];
           const snaps = await Promise.all(ids.map((id) => t.get(db.collection("stocks").doc(id))));
           const stockDocs = {};
-          snaps.forEach((s, i) => { if (s.exists) stockDocs[ids[i]] = { issued: s.data().issued }; });
+          snaps.forEach((s, i) => {
+            const sd = s.exists ? s.data() : null;
+            if (sd && (sd.listAt == null || (now >= sd.listAt && sd.final))) stockDocs[ids[i]] = { issued: sd.issued }; // 上場済みのみ
+          });
           const bonus = L.applyBonus(ud, now);
-          const res = L.execTsumitate({ ...ud, cash: bonus.cash }, stockDocs, targets, pending.length);
+          const res = L.execTsumitate({ ...ud, cash: bonus.cash - D }, stockDocs, targets, pending.length);
           const touched = new Set(res.buys.map((b) => b.stockId));
           touched.forEach((id) => t.update(db.collection("stocks").doc(id), { issued: stockDocs[id].issued }));
-          t.update(userRef, { holdings: res.user.holdings, cash: res.user.cash, realized: res.user.realized,
+          t.update(userRef, { holdings: res.user.holdings, settled: ud.settled, cash: res.user.cash + D, realized: res.user.realized,
                               bonusUntil: bonus.bonusUntil, tsumitateUntil: pending[pending.length - 1] });
           res.buys.forEach((b, i) => t.set(db.collection("trades").doc(), {
             time: now + i, user, uid: auth.currentUser.uid, stock: b.stockId, side: "buy", qty: b.qty,
             price: b.price, amount: b.amount, pnl: null, auto: true }));
           return { count: pending.length, buys: res.buys };
+        });
+      },
+
+      // 上場前の株の予約株数を設定(0で取消)
+      async reserve(stockId, qty) {
+        if (!current || !auth.currentUser) throw new Error("予約するにはログインしてください");
+        if (!Number.isInteger(qty) || qty < 0 || qty > L.MAX_QTY) throw new Error(`予約株数は0〜${L.MAX_QTY}の整数で入力してください`);
+        const uid = auth.currentUser.uid, ref = db.collection("stocks").doc(stockId);
+        return db.runTransaction(async (t) => {
+          const s = await t.get(ref);
+          if (!s.exists) throw new Error("株が見つかりません");
+          const sd = s.data();
+          if (sd.listAt == null || Date.now() >= sd.listAt) throw new Error("この株はすでに上場しているため予約できません");
+          t.update(ref, { [`reservations.${uid}`]: qty > 0 ? { qty, name: current, at: Date.now() } : firebase.firestore.FieldValue.delete() });
+        });
+      },
+      // 上場時刻を過ぎた株の割当を確定(誰か1人の画面が行えばよい)
+      async freeze(stockId, alloc) {
+        if (!auth.currentUser) return;
+        const ref = db.collection("stocks").doc(stockId);
+        return db.runTransaction(async (t) => {
+          const s = await t.get(ref);
+          if (!s.exists) return;
+          const sd = s.data();
+          if (sd.final || sd.listAt == null || Date.now() < sd.listAt) return;
+          const final = {};
+          let N = 0;
+          for (const [k, x] of Object.entries(alloc || {})) if (x.qty > 0) {
+            final[k] = { qty: x.qty, paid: x.paid, name: sd.reservations?.[k]?.name || k }; N += x.qty;
+          }
+          t.update(ref, { final, issued: N });
+        });
+      },
+      // 未反映の上場割当を本人のデータに反映
+      async settle(ctx) {
+        if (!current || !auth.currentUser || !ctx?.unsettled?.length) return;
+        const userRef = db.collection("users").doc(current);
+        return db.runTransaction(async (t) => {
+          const u = await t.get(userRef);
+          if (!u.exists) return;
+          const ud = settleDoc(u.data(), ctx);
+          const bonus = L.applyBonus(ud, Date.now()); // ボーナスも同時に反映(所持金がマイナスにならないように)
+          t.update(userRef, { holdings: ud.holdings, settled: ud.settled, cash: bonus.cash, bonusUntil: bonus.bonusUntil });
         });
       },
 
@@ -208,12 +276,15 @@
         const ref = db.collection("stocks").doc(name);
         return db.runTransaction(async (t) => {
           if ((await t.get(ref)).exists) throw new Error("同じ名前の株がすでにあります");
-          t.set(ref, { creator: current, creatorUid: auth.currentUser.uid, createdAt: Date.now(), issued: 0 });
+          const now = Date.now();
+          t.set(ref, { creator: current, creatorUid: auth.currentUser.uid, createdAt: now, issued: 0,
+                       listAt: now + L.LISTING_DELAY, reservations: {} });
           return { id: name };
         });
       },
 
-      async trade(stockId, side, qty) {
+      // ctx: 画面の集計による本人の情報 { openPaid: 予約の前払い額, unsettled: 未反映の上場割当 }
+      async trade(stockId, side, qty, ctx) {
         if (!current || !auth.currentUser) throw new Error("売買するにはログインしてください");
         const user = current;
         const userRef = db.collection("users").doc(user);
@@ -222,12 +293,14 @@
           const [s, u] = await Promise.all([t.get(stockRef), t.get(userRef)]);
           if (!u.exists) throw new Error("ユーザーが見つかりません");
           if (!s.exists) throw new Error("株が見つかりません");
-          const ud = u.data();
-          const bonus = L.applyBonus(ud, Date.now()); // 未反映の週次ボーナスを所持金に加える
-          const r = L.calcTrade(s.data(), { ...ud, cash: bonus.cash }, stockId, side, qty);
-          const holdings = { ...(ud.holdings || {}), [stockId]: r.holding };
+          checkListed(s.data());
+          const ud = settleDoc(u.data(), ctx);
+          const bonus = L.applyBonus(ud, Date.now()); // 未反映のボーナスを所持金に加える
+          const D = (ctx && ctx.openPaid) || 0;       // 予約の前払い分は使えない
+          const r = L.calcTrade(s.data(), { ...ud, cash: bonus.cash - D }, stockId, side, qty);
+          const holdings = { ...ud.holdings, [stockId]: r.holding };
           t.update(stockRef, { issued: r.issued });
-          t.update(userRef, { holdings, cash: r.cash, realized: r.realized, bonusUntil: bonus.bonusUntil });
+          t.update(userRef, { holdings, settled: ud.settled, cash: r.cash + D, realized: r.realized, bonusUntil: bonus.bonusUntil });
           t.set(db.collection("trades").doc(), { time: Date.now(), user, uid: auth.currentUser.uid, stock: stockId,
                                                  side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
           return r;
@@ -297,40 +370,77 @@
         if (restart) u.tsumitateUntil = Date.now();
         save();
       },
-      async runTsumitate(getTargets) {
-        const u = db.users[current];
-        if (!u) return null;
+      async runTsumitate(getTargets, ctx) {
+        const u0 = db.users[current];
+        if (!u0) return null;
         const now = Date.now();
+        const u = Object.assign(u0, settleDoc(u0, ctx));
+        const D = (ctx && ctx.openPaid) || 0;
         const pending = L.pendingTsumitate(u, now);
         if (!pending.length) return null;
         const targets = getTargets(u.plans);
         const stockDocs = {};
-        for (const x of targets) if (db.stocks[x.stockId]) stockDocs[x.stockId] = { issued: db.stocks[x.stockId].issued };
+        for (const x of targets) {
+          const sd = db.stocks[x.stockId];
+          if (sd && (sd.listAt == null || (now >= sd.listAt && sd.final))) stockDocs[x.stockId] = { issued: sd.issued };
+        }
         const bonus = L.applyBonus(u, now);
-        const res = L.execTsumitate({ ...u, cash: bonus.cash }, stockDocs, targets, pending.length);
+        const res = L.execTsumitate({ ...u, cash: bonus.cash - D }, stockDocs, targets, pending.length);
         for (const b of res.buys) db.stocks[b.stockId].issued = stockDocs[b.stockId].issued;
-        Object.assign(u, { holdings: res.user.holdings, cash: res.user.cash, realized: res.user.realized,
+        Object.assign(u, { holdings: res.user.holdings, cash: res.user.cash + D, realized: res.user.realized,
                            bonusUntil: bonus.bonusUntil, tsumitateUntil: pending[pending.length - 1] });
         res.buys.forEach((b, i) => db.trades.push({ time: now + i, user: current, uid: u.uid, stock: b.stockId, side: "buy",
           qty: b.qty, price: b.price, amount: b.amount, pnl: null, auto: true }));
         save();
         return { count: pending.length, buys: res.buys };
       },
+      async reserve(stockId, qty) {
+        const u = db.users[current], sd = db.stocks[stockId];
+        if (!u) throw new Error("予約するにはログインしてください");
+        if (!sd) throw new Error("株が見つかりません");
+        if (!Number.isInteger(qty) || qty < 0 || qty > L.MAX_QTY) throw new Error(`予約株数は0〜${L.MAX_QTY}の整数で入力してください`);
+        if (sd.listAt == null || Date.now() >= sd.listAt) throw new Error("この株はすでに上場しているため予約できません");
+        sd.reservations = { ...(sd.reservations || {}) };
+        if (qty > 0) sd.reservations[u.uid] = { qty, name: current, at: Date.now() }; else delete sd.reservations[u.uid];
+        save();
+      },
+      async freeze(stockId, alloc) {
+        const sd = db.stocks[stockId];
+        if (!sd || sd.final || sd.listAt == null || Date.now() < sd.listAt) return;
+        const final = {};
+        let N = 0;
+        for (const [k, x] of Object.entries(alloc || {})) if (x.qty > 0) {
+          final[k] = { qty: x.qty, paid: x.paid, name: sd.reservations?.[k]?.name || k }; N += x.qty;
+        }
+        sd.final = final; sd.issued = N; save();
+      },
+      async settle(ctx) {
+        const u = db.users[current];
+        if (!u || !ctx?.unsettled?.length) return;
+        Object.assign(u, settleDoc(u, ctx));
+        const bonus = L.applyBonus(u, Date.now());
+        u.cash = bonus.cash; u.bonusUntil = bonus.bonusUntil; save();
+      },
       async registerStock(rawName) {
         if (!current) throw new Error("株を登録するにはログインしてください");
         const name = L.cleanName(rawName);
         if (!name) throw new Error(`株の名前は1〜${L.MAX_NAME}文字で入力してください(「/」は使えません)`);
         if (db.stocks[name]) throw new Error("同じ名前の株がすでにあります");
-        db.stocks[name] = { creator: current, creatorUid: db.users[current].uid, createdAt: Date.now(), issued: 0 }; save();
+        const now = Date.now();
+        db.stocks[name] = { creator: current, creatorUid: db.users[current].uid, createdAt: now, issued: 0,
+                            listAt: now + L.LISTING_DELAY, reservations: {} }; save();
         return { id: name };
       },
-      async trade(stockId, side, qty) {
-        const u = db.users[current], s = db.stocks[stockId];
-        if (!u) throw new Error("売買するにはログインしてください");
+      async trade(stockId, side, qty, ctx) {
+        const u0 = db.users[current], s = db.stocks[stockId];
+        if (!u0) throw new Error("売買するにはログインしてください");
         if (!s) throw new Error("株が見つかりません");
+        checkListed(s);
+        const u = Object.assign(u0, settleDoc(u0, ctx));
         const bonus = L.applyBonus(u, Date.now());
-        const r = L.calcTrade(s, { ...u, cash: bonus.cash }, stockId, side, qty);
-        u.holdings[stockId] = r.holding; u.cash = r.cash; u.realized = r.realized; u.bonusUntil = bonus.bonusUntil; s.issued = r.issued;
+        const D = (ctx && ctx.openPaid) || 0;
+        const r = L.calcTrade(s, { ...u, cash: bonus.cash - D }, stockId, side, qty);
+        u.holdings[stockId] = r.holding; u.cash = r.cash + D; u.realized = r.realized; u.bonusUntil = bonus.bonusUntil; s.issued = r.issued;
         db.trades.push({ time: Date.now(), user: current, uid: u.uid, stock: stockId, side, qty, price: r.price, amount: r.amount, pnl: r.pnl });
         save(); return r;
       },

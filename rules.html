@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ルール説明 - 界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-11">
+<link rel="stylesheet" href="style.css?v=20261202-12">
 <style>
   .rules { max-width: 820px; margin: 16px auto; padding: 0 16px 40px; }
   .rules section { background: #fff; border-radius: 10px; padding: 18px 22px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
@@ -53,7 +53,22 @@
 
 <section>
   <h2>株を作る</h2>
-  <p>ログイン中に「株の一覧」の右上で名前を入力し、「株を新規登録」を押すと、新しい株ができます。作った直後の株価(初値)は <strong>100pt</strong>、発行株数は 0株です。</p>
+  <p>ログイン中に「株の一覧」の右上で名前を入力し、「株を新規登録」を押すと、新しい株ができます。作った株は3日後に上場し、それまでは予約だけができます(下の「上場と予約購入」を参照)。</p>
+</section>
+
+<section>
+  <h2>上場と予約購入</h2>
+  <p>新しく登録された株は、<strong>登録から3日後に上場</strong>します。上場するまでは売買できず、<strong>予約</strong>だけができます。</p>
+  <ul>
+    <li>予約は、株の一覧で株数を入力して「予約する」を押します。上場までは何度でも株数を変更・取消できます。</li>
+    <li>予約の代金は<strong>前払い</strong>です。予約株数の合計を1人で全部買う金額を、各ユーザーの予約株数の割合で分担します(全員同じ平均単価になります)。</li>
+    <li>他の人の予約が増えると平均単価が上がり、前払い額も増えて所持金から差し引かれます。払えなくなった場合は、払える範囲まで<strong>予約株数が自動で減ります</strong>。逆に予約が減ると平均単価が下がり、差額は所持金に戻ります。</li>
+    <li>上場すると予約した株を受け取り、売買できるようになります。上場時の株価は <strong>100pt + 予約株数の合計</strong> です。予約した人の平均単価はこれより安いので、上場した時点で含み益が出ます。</li>
+  </ul>
+  <div class="ex">
+    例: Aさんが100株、Bさんが300株予約(合計400株) → 400株を1人で買うと 119,800pt → 平均単価 299.5pt<br>
+    Aさんの前払い 29,950pt、Bさんの前払い 89,850pt。上場時の株価は 500pt。
+  </div>
 </section>
 
 <section>

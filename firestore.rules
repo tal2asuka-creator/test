@@ -25,14 +25,32 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
-    // 株: 誰でも閲覧可。登録・売買による発行株数の変更はログインユーザーのみ
+    // 株: 誰でも閲覧可。書き込みはログインユーザーのみ
     match /stocks/{name} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.issued == 0 && name.size() <= 30;
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued'])
-        && request.resource.data.issued is int
-        && request.resource.data.issued >= 0;
+      // 登録: 発行株数0、予約なし、上場は登録の3日後(数分の誤差は許容)
+      allow create: if signedIn() && name.size() <= 30
+        && request.resource.data.issued == 0
+        && request.resource.data.reservations.size() == 0
+        && request.resource.data.listAt is number
+        && request.resource.data.listAt >= request.time.toMillis() + 259200000 - 600000;
+      allow update: if signedIn() && (
+        // 売買: 発行株数のみ変更。上場前・上場処理前の株は不可
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued'])
+          && request.resource.data.issued is int
+          && request.resource.data.issued >= 0
+          && (resource.data.get('listAt', null) == null || resource.data.get('final', null) != null))
+        // 予約: 上場前に、自分の分だけ変更
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservations'])
+          && resource.data.get('listAt', null) != null
+          && request.time.toMillis() < resource.data.listAt
+          && request.resource.data.reservations.diff(resource.data.get('reservations', {})).affectedKeys().hasOnly([request.auth.uid]))
+        // 上場処理: 上場時刻以降に一度だけ、割当と発行株数を確定
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued', 'final'])
+          && resource.data.get('listAt', null) != null
+          && resource.data.get('final', null) == null
+          && request.time.toMillis() >= resource.data.listAt)
+      );
     }
 
     // 取引履歴: 誰でも閲覧可。追加はログイン中の本人名義のみ。変更・削除は不可

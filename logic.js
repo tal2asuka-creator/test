@@ -143,6 +143,68 @@
              cash: user.cash + amount, realized: (user.realized || 0) + pnl };
   }
 
+  // ---------- 上場前の予約購入(IPO) ----------
+  // 株は登録から3日後に上場。それまでは予約のみ。
+  // 予約株数の合計を N とすると、N株を1人で買う金額 buyCost(0, N) を予約株数の比率で全員が分担(前払い)。
+  // 払えない人の予約は、払える範囲まで自動で減らす(全員の予約と所持金から毎回計算)。
+  const LISTING_DELAY = 3 * DAY;
+  const isListed = (st, now) => st.listAt == null || now >= st.listAt;
+  const ipoTotal = (N) => buyCost(0, N);
+
+  // open: [{ id, reservations: { key: { qty } } }], cashOf(key): 予約に使える所持金
+  function allocateReservations(open, cashOf) {
+    const a = {};
+    for (const st of open) {
+      a[st.id] = {};
+      for (const [k, r] of Object.entries(st.reservations || {})) if (r && r.qty > 0) a[st.id][k] = Math.floor(r.qty);
+    }
+    const keys = [...new Set(open.flatMap((st) => Object.keys(a[st.id])))].sort();
+    for (let iter = 0; iter < 200; iter++) {
+      const avg = {};
+      for (const st of open) {
+        const N = Object.values(a[st.id]).reduce((x, y) => x + y, 0);
+        avg[st.id] = N ? ipoTotal(N) / N : 0;
+      }
+      const cuts = [];
+      for (const k of keys) {
+        let cost = 0;
+        for (const st of open) cost += (a[st.id][k] || 0) * avg[st.id];
+        const c = Math.max(0, cashOf(k));
+        if (cost > c + 1e-6) {
+          const f = c / cost; // 払えない分を、その人の予約全体から同じ割合で減らす
+          for (const st of open) if (a[st.id][k]) cuts.push([st.id, k, Math.floor(a[st.id][k] * f)]);
+        }
+      }
+      if (!cuts.length) break;
+      for (const [sid, k, q] of cuts) a[sid][k] = q;
+    }
+    const out = {};
+    for (const st of open) {
+      const N = Object.values(a[st.id]).reduce((x, y) => x + y, 0), total = ipoTotal(N);
+      const alloc = {};
+      for (const [k, q] of Object.entries(a[st.id])) alloc[k] = { qty: q, paid: N ? total * q / N : 0 };
+      out[st.id] = { N, avg: N ? total / N : BASE_PRICE, alloc };
+    }
+    return out;
+  }
+
+  // 予約株数を qty にした場合のシミュレーション
+  function simulateReserve(state, stockId, key, qty) {
+    const open = state.ipo.open.map((st) => st.id !== stockId ? st
+      : { ...st, reservations: { ...st.reservations, [key]: { qty } } });
+    const r = allocateReservations(open, (k) => state.ipo.cash[k] ?? 0)[stockId];
+    return { N: r.N, avg: r.avg, mine: r.alloc[key] || { qty: 0, paid: 0 } };
+  }
+  // 今の所持金で予約できる最大株数
+  function maxReservable(state, stockId, key) {
+    let lo = 0, hi = Math.floor((state.ipo.cash[key] ?? 0) / BASE_PRICE) + 1;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (simulateReserve(state, stockId, key, mid).mine.qty >= mid) lo = mid; else hi = mid - 1;
+    }
+    return Math.min(lo, MAX_QTY);
+  }
+
   // 取引履歴を最初から再生し、取引ごとの株価・収支を記録する
   // (収支はボーナスを除いた損益なので、ボーナスはここでは扱わなくてよい)
   function buildHistory(tradesAsc) {
@@ -183,35 +245,103 @@
     return out;
   }
 
-  function buildState(usersArr, stocksArr, tradesAsc, now = Date.now()) {
+  function buildState(usersArr, stocksArr, tradesRaw, now = Date.now()) {
     // ユーザーID → 現在の名前(名前変更後も過去の取引・登録者を新しい名前で表示)
     const nameOfUid = Object.fromEntries(usersArr.filter((u) => u.uid).map((u) => [u.uid, u.name]));
-    const T = stocksArr.reduce((s, st) => s + (st.issued || 0), 0);
+    const keyOf = (u) => u.uid || u.name;
+
+    // --- 予約・上場の反映 ---
+    // ub: ユーザーごとの「実際の」所持金と保有株(ボーナス・上場時の割当・予約の前払いを反映)
+    const ub = {};
+    for (const u of usersArr) {
+      const holdings = {};
+      for (const [sid, h] of Object.entries(u.holdings || {})) if (h) holdings[sid] = { qty: h.qty || 0, cost: h.cost || 0 };
+      ub[keyOf(u)] = { cash: applyBonus(u, now).cash, holdings, settled: u.settled || {}, unsettled: [], openPaid: 0, reservations: [] };
+    }
+    const addHolding = (b, sid, qty, paid) => {
+      const h = b.holdings[sid] || (b.holdings[sid] = { qty: 0, cost: 0 });
+      h.qty += qty; h.cost += paid; b.cash -= paid;
+    };
+    const listingEvents = [], listInfo = {};
+    // 上場処理済み(final あり)の株: まだ本人のデータに反映していない割当を加える
+    for (const st of stocksArr) if (st.final) {
+      let N = 0;
+      for (const [k, f] of Object.entries(st.final)) {
+        if (!(f.qty > 0)) continue;
+        N += f.qty;
+        listingEvents.push({ time: st.listAt, uid: k, user: nameOfUid[k] || f.name || k, stock: st.id, side: "buy",
+                             qty: f.qty, amount: f.paid, price: f.paid / f.qty, pnl: null, listing: true });
+        const b = ub[k];
+        if (b && !b.settled[st.id]) { addHolding(b, st.id, f.qty, f.paid); b.unsettled.push({ stockId: st.id, qty: f.qty, paid: f.paid }); }
+      }
+      listInfo[st.id] = { N };
+    }
+    // 上場前(または上場時刻を過ぎたが未処理)の株: 予約を割り当てる
+    const open = stocksArr.filter((st) => st.listAt != null && !st.final)
+      .map((st) => ({ id: st.id, reservations: st.reservations || {} }));
+    const ipoCash = Object.fromEntries(Object.entries(ub).map(([k, b]) => [k, b.cash]));
+    const alloc = allocateReservations(open, (k) => ipoCash[k] ?? 0);
+    for (const st of stocksArr) {
+      const A = alloc[st.id];
+      if (!A) continue;
+      const listed = now >= st.listAt;
+      for (const [k, x] of Object.entries(A.alloc)) {
+        const b = ub[k];
+        if (!b) continue;
+        b.openPaid += x.paid;
+        if (listed) {
+          addHolding(b, st.id, x.qty, x.paid);
+          if (x.qty > 0) listingEvents.push({ time: st.listAt, uid: k, user: nameOfUid[k] || k, stock: st.id, side: "buy",
+                                               qty: x.qty, amount: x.paid, price: x.paid / x.qty, pnl: null, listing: true });
+        } else {
+          b.cash -= x.paid;
+          b.reservations.push({ stockId: st.id, qty: x.qty, requested: st.reservations[k]?.qty || 0, paid: x.paid, listAt: st.listAt });
+        }
+      }
+      listInfo[st.id] = { N: A.N, avg: A.avg, alloc: A.alloc, pending: !listed };
+    }
+    const tradesAsc = [...tradesRaw, ...listingEvents.filter((e) => e.time <= now)].sort((a, b) => a.time - b.time);
+    const T = stocksArr.reduce((s, st) => s + (!isListed(st, now) ? 0 : st.final || !listInfo[st.id] ? st.issued || 0 : listInfo[st.id].N), 0);
     // 前日比・1ヶ月前比の基準時刻
     const dayAgo = now - DAY;
     const m = new Date(now); m.setMonth(m.getMonth() - 1);
     const monthAgo = m.getTime();
     const weekAgo = now - 7 * DAY;
     const [atDay, atWeek, atMonth] = issuedAt(tradesAsc, [dayAgo, weekAgo, monthAgo]);
-    // 基準時刻にまだ上場していなければ初値と比べる
-    const refPrice = (st, at, time) => (st.createdAt > time ? BASE_PRICE : priceOf(at[st.id] || 0));
+    // 基準時刻にまだ上場していなければ上場時の株価と比べる
+    const refPrice = (st, at, time) => {
+      const listAt = st.listAt ?? st.createdAt;
+      if (listAt > time) return st.listAt != null ? priceOf(listInfo[st.id]?.N || 0) : BASE_PRICE;
+      return priceOf(at[st.id] || 0);
+    };
     const pctChange = (p, ref) => (ref > 0 ? (p - ref) / ref * 100 : 0);
     const stocks = stocksArr.map((st) => {
-      const issued = st.issued || 0;
+      const listed = isListed(st, now), info = listInfo[st.id];
+      if (!listed) {
+        // 上場前: 予約状況
+        const holders = Object.entries(info.alloc).filter(([, x]) => x.qty > 0)
+          .map(([k, x]) => ({ name: nameOfUid[k] || k, qty: x.qty, ratio: info.N ? x.qty / info.N : 0 }));
+        return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, listed: false, issued: 0, price: BASE_PRICE,
+                 reservedN: info.N, reserveAvg: info.avg, listPriceEst: priceOf(info.N), holders, change: 0,
+                 marketCap: 0, dayPct: 0, weekPct: 0, monthPct: 0 };
+      }
+      const issued = st.final || !info ? st.issued || 0 : info.N; // 上場処理前は予約数がそのまま発行株数
       const price = priceOf(issued);
-      return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, issued, price, change: price - BASE_PRICE,
+      return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, listed: true, needsFreeze: !!(info && !st.final),
+               freezeAlloc: info && !st.final ? info.alloc : null, issued, price, change: price - BASE_PRICE,
                marketCap: price * issued, holders: [],
                dayPct: pctChange(price, refPrice(st, atDay, dayAgo)),
                weekPct: pctChange(price, refPrice(st, atWeek, weekAgo)),
                monthPct: pctChange(price, refPrice(st, atMonth, monthAgo)) };
-    }).sort((a, b) => b.issued - a.issued || a.createdAt - b.createdAt);
+    }).sort((a, b) => (b.listed - a.listed) || b.issued - a.issued || a.createdAt - b.createdAt);
     const stockById = Object.fromEntries(stocks.map((s) => [s.id, s]));
-    const priceMap = Object.fromEntries(stocks.map((s) => [s.id, s.price]));
+    const priceMap = Object.fromEntries(stocks.filter((s) => s.listed).map((s) => [s.id, s.price]));
 
     const users = usersArr.map((u) => {
+      const b = ub[keyOf(u)];
       let cost = 0, value = 0;
       const holdings = [];
-      for (const [sid, h] of Object.entries(u.holdings || {})) {
+      for (const [sid, h] of Object.entries(b.holdings)) {
         if (!h || h.qty <= 0 || !(sid in priceMap)) continue;
         const v = h.qty * priceMap[sid];
         cost += h.cost; value += v;
@@ -221,26 +351,34 @@
         holdings.push({ stockId: sid, name: sid, qty: h.qty, ratio, cost: h.cost, value: v, unrealized: v - h.cost });
       }
       holdings.sort((a, b) => b.value - a.value);
-      const cash = applyBonus(u, now).cash;
+      const cash = b.cash;                // 使える所持金(予約の前払い分を除く)
+      const reservedPaid = b.reservations.reduce((x, r) => x + r.paid, 0);
       const bonusTotal = bonusSumBetween(u.createdAt ?? now, now);
       const startBonus = u.startBonus || 0;        // 登録時の上乗せ分
       const principal = INITIAL_CASH + startBonus + bonusTotal; // 元手 = 初期資金 + 登録後に受け取ったボーナス
-      const assets = cash + value;
+      const assets = cash + value + reservedPaid; // 予約の前払い分は資産として数える
       return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, startBonus,
+               reservations: b.reservations, reservedPaid, openPaid: b.openPaid, unsettled: b.unsettled,
                plans: u.plans || [], tsumitatePending: pendingTsumitate(u, now).length, realized: u.realized || 0, cost, value,
                unrealized: value - cost, assets, startBonus, bonusTotal, principal, total: assets - principal, holdings };
     }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
 
     // 持株比率: 各株の保有者を比率の高い順に
     stocks.forEach((s) => s.holders.sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "ja")));
-    return { totalIssued: T, stocks, users, trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now))),
+    return { totalIssued: T, stocks, users, ipo: { open, cash: ipoCash },
+             trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now)), stocks, listInfo),
              history: buildHistory(tradesAsc), tradeCount: tradesAsc.length, now,
              nextBonus: nextBonusDay(now), firstTime: Math.min(now, ...stocksArr.map((s) => s.createdAt || now)) };
   }
 
   // 最近の取引(ボーナス支給も混ぜて新しい順に50件)
-  function recentEvents(tradesAsc, nameOfUid, now, firstUserAt) {
-    const trades = tradesAsc.slice(-50).map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user }));
+  function recentEvents(tradesAsc, nameOfUid, now, firstUserAt, stocks = [], listInfo = {}) {
+    const trades = tradesAsc.filter((t) => !t.listing).slice(-50).map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user }));
+    for (const st of stocks) if (st.listAt != null && st.listAt <= now && st.listAt >= firstUserAt) {
+      const N = listInfo[st.id]?.N || 0;
+      trades.push({ time: st.listAt, listingSummary: true, stock: st.name, qty: N, price: priceOf(N) });
+    }
+    trades.sort((a, b) => a.time - b.time);
     const from = Math.max(firstUserAt, trades.length === 50 ? trades[0].time : now - 60 * DAY);
     const bonuses = bonusEventsBetween(from, now).map((e) => ({ ...e, bonus: true }));
     return [...trades, ...bonuses].sort((a, b) => b.time - a.time).slice(0, 50);
@@ -366,7 +504,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+  window.KabuLogic = { LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
                        pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, bonusEventsBetween, activeCampaign, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };

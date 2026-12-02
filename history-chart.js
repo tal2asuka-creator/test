@@ -74,17 +74,18 @@
   function buildPrice(state, win) {
     const h = state.history;
     let shown, note = "";
-    if (stockSel && state.stocks.some((s) => s.id === stockSel)) {
-      shown = state.stocks.filter((s) => s.id === stockSel);
+    const listed = state.stocks.filter((s) => s.listed); // 上場済みの株のみ
+    if (stockSel && listed.some((s) => s.id === stockSel)) {
+      shown = listed.filter((s) => s.id === stockSel);
     } else {
-      const ranked = [...state.stocks].sort((a, b) => b.price - a.price);
+      const ranked = [...listed].sort((a, b) => b.price - a.price);
       shown = ranked.slice(0, MAX_SERIES);
       if (ranked.length > shown.length) note = `株価の上位${shown.length}銘柄を表示しています。`;
     }
     const byCreated = [...shown].sort((a, b) => a.createdAt - b.createdAt);
     const datasets = [];
     byCreated.forEach((s, i) => {
-      const data = seriesData(h, win, s.createdAt || 0, (p) => p.prices[s.id], 100);
+      const data = seriesData(h, win, (s.listAt ?? s.createdAt) || 0, (p) => p.prices[s.id], 100);
       if (data) datasets.push({ label: s.name, data, borderColor: PALETTE[i], backgroundColor: PALETTE[i] });
     });
     if (datasets.length === 1) {
@@ -149,15 +150,16 @@
     $("#stockSelectWrap").hidden = mode !== "price";
     // 銘柄リスト(選択は維持)
     const sel = $("#stockSelect");
-    const key = state.stocks.map((s) => s.id).join("\n");
+    const listedStocks = state.stocks.filter((s) => s.listed);
+    const key = listedStocks.map((s) => s.id).join("\n");
     if (sel.dataset.key !== key) {
-      const names = [...state.stocks].sort((a, b) => a.createdAt - b.createdAt);
+      const names = [...listedStocks].sort((a, b) => a.createdAt - b.createdAt);
       sel.innerHTML = '<option value="">株価の上位8銘柄</option>' +
         names.map((s) => `<option></option>`).join("");
       names.forEach((s, i) => { sel.options[i + 1].value = s.id; sel.options[i + 1].textContent = s.name; });
       sel.dataset.key = key;
     }
-    if (stockSel && !state.stocks.some((s) => s.id === stockSel)) stockSel = "";
+    if (stockSel && !listedStocks.some((s) => s.id === stockSel)) stockSel = "";
     sel.value = stockSel;
   }
 

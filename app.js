@@ -21,7 +21,7 @@ const pageOpenedAt = Date.now();
 let bonusSeen = 0;
 function onState(s, err) {
   if (err) { toast("データベースに接続できません: " + err.message); return; }
-  state = s; render(); drawChart(); maybeRunTsumitate();
+  state = s; render(); drawChart(); maybeRunTsumitate(); maybeListing();
   // ページを開いている間にボーナスが支給されたらお知らせ
   const ev = L.bonusEventsBetween(pageOpenedAt, s.now);
   if (ev.length > bonusSeen) {
@@ -38,7 +38,58 @@ function onSession(name) {
   $("#helpText").hidden = !!me; // ログイン後は説明文を隠す
   resetPlanForm();
   $("#sessionName").textContent = me || "";
-  if (state) { render(); drawChart(true); setTimeout(maybeRunTsumitate, 1500); } // ログインのお知らせの後に実行
+  if (state) { render(); drawChart(true); setTimeout(() => { maybeListing(); maybeRunTsumitate(); }, 1500); } // ログインのお知らせの後に実行
+}
+
+// 日時表示(上場予定など)
+const WD = ["日", "月", "火", "水", "木", "金", "土"];
+function whenText(t) {
+  const d = new Date(t), left = t - (state?.now ?? Date.now());
+  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  let rest = "";
+  if (left > 0) {
+    const h = Math.floor(left / 3600e3), m = Math.floor(left % 3600e3 / 60e3);
+    rest = h >= 24 ? `あと${Math.floor(h / 24)}日${h % 24}時間` : h > 0 ? `あと${h}時間${m}分` : `あと${m}分`;
+  }
+  return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${hm}${rest ? `(${rest})` : ""}`;
+}
+const myCtx = () => { const u = myUser(); return u ? { openPaid: u.openPaid, unsettled: u.unsettled } : null; };
+
+// 上場前の株: 予約の見積もり
+function reserveEstimate(stock, qty) {
+  const u = myUser();
+  if (!u || !Number.isInteger(qty) || qty < 0) return "";
+  const r = L.simulateReserve(state, stock.id, u.key, qty);
+  if (qty === 0) return "0株にすると予約を取り消します";
+  if (r.mine.qty < qty) return `所持金が足りません(最大${L.maxReservable(state, stock.id, u.key).toLocaleString()}株まで)`;
+  return `この株数で予約すると: 前払い ${fmt(r.mine.paid)}pt(平均単価 ${fmt(r.avg, 1)}pt、予約合計 ${r.N.toLocaleString()}株)`;
+}
+
+// 上場前の株の行
+function pendingRow(s, i, u, kept) {
+  const mine = u?.reservations.find((r) => r.stockId === s.id);
+  const val = kept[s.id] ?? (mine ? mine.requested : 1);
+  const max = u ? L.maxReservable(state, s.id, u.key) : 0;
+  return `
+    <tr class="pending-row">
+      <td>${i + 1}</td>
+      <td><strong>${esc(s.name)}</strong> <span class="badge">上場前</span>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}
+        <br><small class="muted">上場: ${whenText(s.listAt)}</small></td>
+      <td class="num"><small class="muted">予約単価</small><br><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
+      <td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td>
+      <td class="num muted"><small>上場時株価(予定)</small><br>${fmt(s.listPriceEst)}pt</td>
+      <td class="num"><small class="muted">予約</small><br>${s.reservedN.toLocaleString()}</td>
+      <td class="holders">${holdersHtml(s)}</td>
+      <td><div class="trade">
+        <input type="number" min="0" step="1" value="${esc(val)}" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>
+        <button data-act="reserve" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>${mine ? "予約を変更" : "予約する"}</button>
+        ${mine ? `<button class="sell" data-act="cancel" data-id="${esc(s.id)}">取消</button>` : ""}
+      </div>
+      ${u ? `<small class="muted est" data-est="${esc(s.id)}">${reserveEstimate(s, Number(val))}</small><br>
+        <small class="muted">最大${max.toLocaleString()}株まで予約可</small>
+        ${mine ? `<br><small class="mine-res">あなたの予約: ${mine.qty}株${mine.qty < mine.requested ? `(希望${mine.requested}株 → 所持金不足のため減少)` : ""} / 前払い ${fmt(mine.paid)}pt</small>` : ""}` : ""}
+      </td>
+    </tr>`;
 }
 
 // 株数入力に応じた見積もり表示
@@ -54,7 +105,7 @@ function estimateText(stock, qty) {
 
 // 持株比率の表示(積み上げバー + 上位3人 + 全員の内訳)
 function holdersHtml(s) {
-  if (!s.holders.length) return '<span class="muted">保有者なし</span>';
+  if (!s.holders.length) return `<span class="muted">${s.listed ? "保有者なし" : "予約者なし"}</span>`;
   const pc = (r) => (r * 100).toFixed(1) + "%";
   const bar = s.holders.map((h, i) =>
     `<span class="${h.name === me ? "mine" : i % 2 ? "o2" : "o1"}" style="flex-grow:${h.qty}"
@@ -67,7 +118,7 @@ function holdersHtml(s) {
     `<tr class="${h.name === me ? "me-row" : ""}"><td>${i + 1}</td><td>${esc(h.name)}</td><td class="num">${h.qty.toLocaleString()}株</td><td class="num">${pc(h.ratio)}</td></tr>`).join("");
   return `<div class="hbar">${bar}</div>
     <div class="htext">${top.join(" · ")}</div>
-    <details data-id="${esc(s.id)}"><summary>全保有者(${s.holders.length}人)</summary>
+    <details data-id="${esc(s.id)}"><summary>${s.listed ? "全保有者" : "全予約者"}(${s.holders.length}人)</summary>
       <table class="mini"><tbody>${list}</tbody></table></details>`;
 }
 
@@ -96,6 +147,7 @@ function render() {
   const opened = new Set([...document.querySelectorAll("#stockTable details[open]")].map((d) => d.dataset.id));
   document.querySelectorAll("#stockTable input[data-id]").forEach((i) => (kept[i.dataset.id] = i.value));
   $("#stockTable tbody").innerHTML = state.stocks.length ? state.stocks.map((s, i) => {
+    if (!s.listed) return pendingRow(s, i, u, kept);
     const qty = Number(kept[s.id] ?? 1);
     const max = u ? L.maxBuyable(s.issued, u.cash) : 0;
     return `
@@ -126,13 +178,15 @@ function render() {
     $("#myPanel").className = "";
     $("#myPanel").innerHTML = `
       <div class="summary">
-        <div><small>総資産(所持金+保有株)</small><strong>${fmt(u.assets)}pt</strong></div>
+        <div><small>総資産(所持金+保有株+予約の前払い)</small><strong>${fmt(u.assets)}pt</strong></div>
         <div><small>収支(元手 ${fmt(u.principal)}pt から)</small><strong>${signed(u.total)}</strong></div>
         <div><small>所持金</small><strong>${fmt(u.cash)}pt</strong></div>
         <div><small>保有株の評価額</small><strong>${fmt(u.value)}pt</strong></div>
         <div><small>実現損益(売却済み)</small><strong>${signed(u.realized)}</strong></div>
         <div><small>含み損益</small><strong>${signed(u.unrealized)}</strong></div>
       </div>
+      ${u.reservations.length ? `<p class="res-list"><b>予約中:</b> ${u.reservations.map((r) =>
+        `${esc(r.stockId)} ${r.qty}株(前払い ${fmt(r.paid)}pt、上場 ${whenText(r.listAt)})`).join(" / ")}</p>` : ""}
       <p class="note">元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取ったボーナス(週末・キャンペーン) ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
       ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>持株比率</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
         ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
@@ -150,6 +204,7 @@ function render() {
   // 取引履歴
   $("#tradeList").innerHTML = state.trades.length ? state.trades.map((t) => {
     const time = new Date(t.time).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    if (t.listingSummary) return `<li class="listing-row"><span class="muted">${time}</span> <b>「${esc(t.stock)}」が上場しました</b>(予約 ${t.qty.toLocaleString()}株 / 上場時株価 ${fmt(t.price)}pt)</li>`;
     if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>${esc(t.label || "週末ボーナス")}</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
     return `<li><span class="muted">${time}</span> <b>${esc(t.user)}</b> が「${esc(t.stock)}」を ${t.qty}株
       ${t.side === "buy" ? "購入" : "売却"}${t.auto ? '<span class="auto-tag">積立</span>' : ""}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
@@ -170,7 +225,7 @@ function renderPlans(u) {
     body.innerHTML = `<p class="muted">積立の設定はまだありません。下の欄で設定を作って「追加」を押してください。</p>${pendingNote}`;
   } else {
     body.innerHTML = `<ul class="plan-list">${u.plans.map((p, i) => {
-      const preview = L.planTargets(state.stocks, [p]);
+      const preview = L.planTargets(tradableStocks(), [p]);
       const names = preview.map((x) => esc(x.name)).join("、");
       return `<li class="${i === editingPlan ? "editing" : ""}">
         <span class="ptext">${i + 1}. ${esc(L.planText(p))}</span>
@@ -181,7 +236,7 @@ function renderPlans(u) {
     }).join("")}</ul>
     <p class="plan-total">合計 ${total}% / 100%(1回のボーナスで ${fmt(L.BONUS_AMOUNT * total / 100)}pt を積立、残り ${fmt(L.BONUS_AMOUNT * (100 - total) / 100)}pt は所持金へ)</p>${pendingNote}`;
   }
-  $("#planCount").max = Math.max(1, state.stocks.length);
+  $("#planCount").max = Math.max(1, tradableStocks().length);
   $("#planSubmit").textContent = editingPlan >= 0 ? `${editingPlan + 1}番を更新` : "追加";
   $("#planCancel").hidden = editingPlan < 0;
 }
@@ -198,7 +253,7 @@ $("#planForm").addEventListener("submit", async (e) => {
     const plan = L.validatePlan({
       metric: $("#planMetric").value, order: $("#planOrder").value,
       count: Number($("#planCount").value), pct: Number($("#planPct").value),
-    }, u.plans, state.stocks.length, editingPlan);
+    }, u.plans, tradableStocks().length, editingPlan);
     const plans = [...u.plans];
     if (editingPlan >= 0) plans[editingPlan] = plan; else plans.push(plan);
     const wasEditing = editingPlan >= 0;
@@ -228,6 +283,27 @@ $("#planBody").addEventListener("click", async (e) => {
   }
 });
 
+// 上場済み(処理済み)で売買できる株
+const tradableStocks = () => state.stocks.filter((s) => s.listed && !s.needsFreeze);
+
+// 上場時刻を過ぎた株の割当を確定し、自分の割当を反映する
+let listingBusy = false;
+async function maybeListing() {
+  if (listingBusy || !me) return;
+  const toFreeze = state.stocks.filter((s) => s.needsFreeze);
+  const u = myUser();
+  if (!toFreeze.length && !(u && u.unsettled.length)) return;
+  listingBusy = true;
+  try {
+    for (const s of toFreeze) await backend.freeze(s.id, s.freezeAlloc);
+    if (u && u.unsettled.length) {
+      await backend.settle(myCtx());
+      toast(`上場した株の予約分を受け取りました: ${u.unsettled.map((x) => `${x.stockId} ${x.qty}株`).join("、")}`);
+    }
+  } catch (err) { console.error(err); }
+  listingBusy = false;
+}
+
 // ボーナス支給後に未実行の積立があれば実行
 let tsumitateRunning = false;
 async function maybeRunTsumitate() {
@@ -235,7 +311,7 @@ async function maybeRunTsumitate() {
   if (!u || !u.tsumitatePending || tsumitateRunning) return;
   tsumitateRunning = true;
   try {
-    const r = await backend.runTsumitate((plans) => L.planTargets(state.stocks, plans));
+    const r = await backend.runTsumitate((plans) => L.planTargets(tradableStocks(), plans), myCtx());
     if (r) {
       const sum = {};
       r.buys.forEach((b) => { sum[b.stockId] = (sum[b.stockId] || 0) + b.qty; });
@@ -288,7 +364,7 @@ $("#stockForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     const r = await backend.registerStock($("#stockName").value);
-    toast(`株「${r.id}」を登録しました`);
+    toast(`株「${r.id}」を登録しました。3日後に上場します(それまでは予約のみ)`);
     $("#stockName").value = "";
   } catch (err) { toast(err.message); }
 });
@@ -298,7 +374,7 @@ $("#stockTable").addEventListener("input", (e) => {
   if (!inp || !state) return;
   const s = state.stocks.find((x) => x.id === inp.dataset.id);
   const el = document.querySelector(`[data-est="${CSS.escape(inp.dataset.id)}"]`);
-  if (s && el) el.textContent = estimateText(s, Number(inp.value));
+  if (s && el) el.textContent = s.listed ? estimateText(s, Number(inp.value)) : reserveEstimate(s, Number(inp.value));
 });
 
 $("#stockTable").addEventListener("click", async (e) => {
@@ -309,8 +385,21 @@ $("#stockTable").addEventListener("click", async (e) => {
   const id = b.dataset.id;
   const qty = Number(document.querySelector(`#stockTable input[data-id="${CSS.escape(id)}"]`).value);
   b.disabled = true;
+  if (b.dataset.act === "reserve" || b.dataset.act === "cancel") {
+    try {
+      const u = myUser(), q = b.dataset.act === "cancel" ? 0 : qty;
+      if (!u) throw new Error("予約するにはログインしてください");
+      if (!Number.isInteger(q) || q < 0) throw new Error("予約株数は0以上の整数で入力してください");
+      const max = L.maxReservable(state, id, u.key);
+      if (q > max) throw new Error(`所持金が足りません(今の予約状況では最大${max}株まで予約できます)`);
+      await backend.reserve(id, q);
+      toast(q === 0 ? `「${id}」の予約を取り消しました(前払い分は所持金に戻ります)` : `「${id}」を${q}株予約しました`);
+    } catch (err) { toast(err.message); }
+    b.disabled = false;
+    return;
+  }
   try {
-    const r = await backend.trade(id, b.dataset.act, qty);
+    const r = await backend.trade(id, b.dataset.act, qty, myCtx());
     toast(b.dataset.act === "buy"
       ? `「${id}」を${qty}株購入しました(${fmt(r.amount)}pt)`
       : `「${id}」を${qty}株売却しました(${fmt(r.amount)}pt / 損益 ${r.pnl >= 0 ? "+" : ""}${fmt(r.pnl)}pt)`);
