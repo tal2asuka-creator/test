@@ -23,8 +23,11 @@ function onState(s, err) {
   if (err) { toast("データベースに接続できません: " + err.message); return; }
   state = s; render(); drawChart(); maybeRunTsumitate();
   // ページを開いている間にボーナスが支給されたらお知らせ
-  const n = L.bonusTimesBetween(pageOpenedAt, s.now).length;
-  if (n > bonusSeen) { bonusSeen = n; toast(`週末ボーナス ${fmt(L.BONUS_AMOUNT)}pt が全員に支給されました!`); }
+  const ev = L.bonusEventsBetween(pageOpenedAt, s.now);
+  if (ev.length > bonusSeen) {
+    const e = ev[ev.length - 1];
+    bonusSeen = ev.length; toast(`${e.label} ${fmt(e.amount)}pt が全員に支給されました!`);
+  }
 }
 
 function onSession(name) {
@@ -72,6 +75,16 @@ function render() {
   const u = myUser();
   const nb = state.nextBonus;
   $("#nextBonus").textContent = `次回: ${nb.today ? "今日" : `${nb.month}/${nb.date}`}(日)のどこか`;
+  // 期間限定キャンペーンの案内(終了後は自動で非表示)
+  const c = L.activeCampaign(state.now), cb = $("#campaignBar");
+  cb.hidden = !c;
+  if (c) {
+    const last = c.from + Math.floor((c.until - 1 - c.from) / c.interval) * c.interval;
+    const d = (t) => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()}(${"日月火水木金土"[x.getDay()]}) ${x.getHours()}:00`; };
+    cb.innerHTML = `<strong>【期間限定】${esc(c.label)}:</strong> ${d(c.from)} 〜 ${d(last)} の間、6時間ごと(0時・6時・12時・18時)に全ユーザーへ <strong>${fmt(c.amount)}pt</strong> を配布します!`
+      + (c.next ? ` <span class="muted">次回: ${d(c.next)}</span>` : "")
+      + `<br><small>このキャンペーンで配られた分も、新規登録者の初期資金への上乗せに含まれます。積立の対象は週末ボーナスのみです。</small>`;
+  }
   $("#sessionCash").textContent = u ? `${fmt(u.cash)}pt` : "";
   $("#stockForm button").disabled = !me;
   $("#stockName").placeholder = me ? "新しい株の名前" : "ログインすると株を登録できます";
@@ -120,7 +133,7 @@ function render() {
         <div><small>実現損益(売却済み)</small><strong>${signed(u.realized)}</strong></div>
         <div><small>含み損益</small><strong>${signed(u.unrealized)}</strong></div>
       </div>
-      <p class="note">元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取った週末ボーナス ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
+      <p class="note">元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取ったボーナス(週末・キャンペーン) ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
       ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>持株比率</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
         ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
           <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(h.value)}</td><td class="num">${signed(h.unrealized)}</td></tr>`).join("")}
@@ -133,16 +146,11 @@ function render() {
 
   renderPlans(u);
 
-  // ランキング
-  $("#userTable tbody").innerHTML = state.users.length ? state.users.map((x, i) => `
-    <tr class="${x.name === me ? "me-row" : ""}"><td>${i + 1}</td><td>${esc(x.name)}</td>
-      <td class="num">${fmt(x.assets)}pt</td><td class="num">${signed(x.total)}</td></tr>`).join("")
-    : '<tr><td colspan="4" class="muted">まだユーザーがいません</td></tr>';
 
   // 取引履歴
   $("#tradeList").innerHTML = state.trades.length ? state.trades.map((t) => {
     const time = new Date(t.time).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>週末ボーナス</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
+    if (t.bonus) return `<li class="bonus-row"><span class="muted">${time}</span> <b>${esc(t.label || "週末ボーナス")}</b>: 全ユーザーに ${fmt(t.amount)}pt が支給されました</li>`;
     return `<li><span class="muted">${time}</span> <b>${esc(t.user)}</b> が「${esc(t.stock)}」を ${t.qty}株
       ${t.side === "buy" ? "購入" : "売却"}${t.auto ? '<span class="auto-tag">積立</span>' : ""}(平均単価${fmt(t.price, 1)}pt / 計${fmt(t.amount)}pt${t.pnl != null ? ` / 損益 ${signed(t.pnl)}` : ""})</li>`;
   }).join("") : '<li class="muted">まだ取引はありません</li>';

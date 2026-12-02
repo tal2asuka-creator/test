@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ルール説明 - 界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-8">
+<link rel="stylesheet" href="style.css?v=20261202-10">
 <style>
   .rules { max-width: 820px; margin: 16px auto; padding: 0 16px 40px; }
   .rules section { background: #fff; border-radius: 10px; padding: 18px 22px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
@@ -106,12 +106,23 @@
       <tr><th>持株比率</th><td>その株を誰が何%持っているか(青いバーがあなたの分)。「全保有者」を押すと全員の内訳が見られます</td></tr>
       <tr><th>総資産</th><td>所持金 + 持っている株の評価額(今の株価 × 株数)</td></tr>
       <tr><th>元手</th><td>初期資金 + 登録後に受け取った週末ボーナス</td></tr>
-      <tr><th>収支</th><td>総資産 − 元手。売り買いでどれだけ増えたか(減ったか)。ランキングはこの順番です</td></tr>
+      <tr><th>収支</th><td>総資産 − 元手。売り買いでどれだけ増えたか(減ったか)</td></tr>
       <tr><th>実現損益</th><td>売却して確定した損益</td></tr>
       <tr><th>含み損益</th><td>まだ持っている株の、今売ったと仮定した場合の損益(今の株価で計算)</td></tr>
     </tbody>
   </table>
   <p>※ 評価額は「今の株価 × 株数」で計算しています。実際にまとめて売ると1株ごとに株価が下がるので、受け取れる額は評価額より少なくなります。</p>
+</section>
+
+<section>
+  <h2>ランキング</h2>
+  <p>画面右上の「ランキング」から見られます。「今週」「今月」「全期間」を切り替えられ、<strong>収支率</strong>(元の資産に対して何%増やしたか)の高い順に並びます。</p>
+  <ul>
+    <li><strong>今週</strong>: 日曜 0:00 から今までの収支 ÷ 週の初めの総資産。毎週リセットされるので、新しく参加した人も対等に1位を狙えます。</li>
+    <li><strong>今月</strong>: 1日 0:00 から今までの収支 ÷ 月の初めの総資産。毎月リセットされます。</li>
+    <li><strong>全期間</strong>: 登録してからの収支 ÷ 元手(初期資金 + 受け取った週末ボーナス)。</li>
+  </ul>
+  <p>期間の途中で登録した人は、初期資金を基準に計算します。週末ボーナスは収支に含みません。</p>
 </section>
 
 <section>

@@ -91,3 +91,10 @@ button.plain { background: #fff; color: #374151; border-color: #cbd0d8; }
 .plan-list button { padding: 3px 10px; font-size: 13px; }
 .plan-total { font-size: 13px; color: #374151; }
 .auto-tag { display: inline-block; font-size: 11px; background: #eef3ff; color: #1f5fb0; border-radius: 4px; padding: 0 5px; margin-left: 4px; }
+.small-link { font-size: 13px; font-weight: normal; margin-left: 10px; color: #2b5cd6; text-decoration: none; }
+.small-link:hover { text-decoration: underline; }
+.ranking-page { grid-template-columns: 1fr; max-width: 900px; }
+#rankTable td { font-size: 15px; padding: 9px 10px; }
+.me a.rules-link + a.rules-link { margin-left: 0; }
+th.num { text-align: right; }
+.infobar.campaign { background: #fff1f0; color: #7f1d1d; border-bottom-color: #f5c2c0; }

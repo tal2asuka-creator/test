@@ -12,7 +12,7 @@ service cloud.firestore {
         && ((request.resource.data.cash == 100000 + request.resource.data.startBonus
              && request.resource.data.startBonus is int
              && request.resource.data.startBonus >= 0
-             && request.resource.data.startBonus % 30000 == 0
+             && request.resource.data.startBonus % 10000 == 0
              && request.resource.data.realized == 0
              && request.resource.data.holdings.size() == 0)
           || (request.resource.data.renamedFrom is string

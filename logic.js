@@ -46,10 +46,40 @@
     }
     return out;
   }
-  // 新規登録者への上乗せ: 最古参ユーザーがこれまでに受け取ったボーナスの合計
+  // ---------- 期間限定キャンペーンボーナス ----------
+  // from 〜 until の間、interval ごとに amount を全員へ配布(日時は日本時間)
+  const CAMPAIGNS = [
+    { label: "市場活性化キャンペーン", amount: 20000, interval: 6 * 3600e3,
+      from: Date.parse("2026-12-02T18:00:00+09:00"),   // 初回
+      until: Date.parse("2026-12-06T00:00:00+09:00") }, // この時刻より前まで(12/5 18:00 が最終回)
+  ];
+  function campaignTimesBetween(c, a, b) {
+    const out = [];
+    for (let t = c.from; t < c.until && t <= b; t += c.interval) if (t > a) out.push(t);
+    return out;
+  }
+  // 開催中(または開始前)のキャンペーンと次回配布時刻
+  function activeCampaign(now) {
+    const c = CAMPAIGNS.find((x) => now < x.until);
+    if (!c) return null;
+    let next = c.from;
+    while (next <= now) next += c.interval;
+    return { ...c, next: next < c.until ? next : null };
+  }
+
+  // a < 時刻 <= b に配られるすべてのボーナス(週末ボーナス + キャンペーン)
+  function bonusEventsBetween(a, b) {
+    const ev = bonusTimesBetween(a, b).map((time) => ({ time, amount: BONUS_AMOUNT, kind: "weekly", label: "週末ボーナス" }));
+    for (const c of CAMPAIGNS)
+      campaignTimesBetween(c, a, b).forEach((time) => ev.push({ time, amount: c.amount, kind: "campaign", label: c.label }));
+    return ev.sort((x, y) => x.time - y.time);
+  }
+  const bonusSumBetween = (a, b) => bonusEventsBetween(a, b).reduce((s, e) => s + e.amount, 0);
+
+  // 新規登録者への上乗せ: 最古参ユーザーがこれまでに受け取ったボーナス(週末+キャンペーン)の合計
   function catchUpBonus(oldestCreatedAt, now) {
     if (oldestCreatedAt == null || oldestCreatedAt >= now) return 0;
-    return bonusTimesBetween(oldestCreatedAt, now).length * BONUS_AMOUNT;
+    return bonusSumBetween(oldestCreatedAt, now);
   }
 
   // 次回ボーナスの日(時刻は伏せる)
@@ -62,8 +92,7 @@
   // まだ反映していないボーナスを所持金に加える
   function applyBonus(u, now) {
     const from = u.bonusUntil ?? u.createdAt ?? now;
-    const n = bonusTimesBetween(from, now).length;
-    return { cash: (u.cash ?? INITIAL_CASH) + n * BONUS_AMOUNT, bonusUntil: Math.max(from, now) };
+    return { cash: (u.cash ?? INITIAL_CASH) + bonusSumBetween(from, now), bonusUntil: Math.max(from, now) };
   }
 
   function cleanName(v) {
@@ -193,11 +222,11 @@
       }
       holdings.sort((a, b) => b.value - a.value);
       const cash = applyBonus(u, now).cash;
-      const bonusTotal = bonusTimesBetween(u.createdAt ?? now, now).length * BONUS_AMOUNT;
+      const bonusTotal = bonusSumBetween(u.createdAt ?? now, now);
       const startBonus = u.startBonus || 0;        // 登録時の上乗せ分
       const principal = INITIAL_CASH + startBonus + bonusTotal; // 元手 = 初期資金 + 登録後に受け取ったボーナス
       const assets = cash + value;
-      return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash,
+      return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, startBonus,
                plans: u.plans || [], tsumitatePending: pendingTsumitate(u, now).length, realized: u.realized || 0, cost, value,
                unrealized: value - cost, assets, startBonus, bonusTotal, principal, total: assets - principal, holdings };
     }).sort((a, b) => b.total - a.total || a.createdAt - b.createdAt);
@@ -213,7 +242,7 @@
   function recentEvents(tradesAsc, nameOfUid, now, firstUserAt) {
     const trades = tradesAsc.slice(-50).map((t) => ({ ...t, user: nameOfUid[t.uid] || t.user }));
     const from = Math.max(firstUserAt, trades.length === 50 ? trades[0].time : now - 60 * DAY);
-    const bonuses = bonusTimesBetween(from, now).map((time) => ({ time, bonus: true, amount: BONUS_AMOUNT }));
+    const bonuses = bonusEventsBetween(from, now).map((e) => ({ ...e, bonus: true }));
     return [...trades, ...bonuses].sort((a, b) => b.time - a.time).slice(0, 50);
   }
 
@@ -289,6 +318,45 @@
     return { user: u, buys };
   }
 
+  // ---------- ランキング(期間ごとの収支・収支率) ----------
+  // 期間の開始時刻: week = 今週の日曜 0:00、month = 今月1日 0:00、all = なし
+  function periodStart(period, now) {
+    const d = new Date(now);
+    if (period === "week") return +new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
+    if (period === "month") return +new Date(d.getFullYear(), d.getMonth(), 1);
+    return null;
+  }
+  // ある時点の元手(初期資金 + それまでに受け取ったボーナス)
+  function principalAt(u, t) {
+    return INITIAL_CASH + (u.startBonus || 0) + bonusSumBetween(u.createdAt ?? t, t);
+  }
+  // ある時点の収支(取引履歴から)
+  function totalAt(history, key, t) {
+    let v = 0;
+    for (const p of history) { if (p.time > t) break; if (key in p.totals) v = p.totals[key]; }
+    return v;
+  }
+  // 期間の収支 = 今の収支 − 期間開始時点の収支(ボーナスは含まない)
+  // 収支率 = 期間の収支 ÷ 基準額
+  //   全期間: 基準額 = 元手(初期資金 + 受け取ったボーナス)
+  //   今週/今月: 基準額 = 期間開始時点の総資産(期間中に登録した人は初期資金)
+  function ranking(state, period) {
+    const now = state.now, start = periodStart(period, now);
+    const rows = state.users.map((u) => {
+      let pnl, base;
+      if (start == null) { pnl = u.total; base = u.principal; }
+      else if ((u.createdAt ?? 0) >= start) { pnl = u.total; base = INITIAL_CASH + (u.startBonus || 0); }
+      else {
+        const t0 = totalAt(state.history, u.key, start);
+        pnl = u.total - t0;
+        base = principalAt(u, start) + t0;
+      }
+      return { name: u.name, pnl, base, rate: base > 0 ? pnl / base * 100 : 0, assets: u.assets, createdAt: u.createdAt };
+    });
+    rows.sort((a, b) => b.rate - a.rate || b.pnl - a.pnl || a.createdAt - b.createdAt);
+    return { start, rows };
+  }
+
   // パスワード等のハッシュ(SHA-256, 16進)
   async function sha256(text) {
     if (window.crypto?.subtle) {
@@ -298,8 +366,8 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
-                       pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
+  window.KabuLogic = { periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+                       pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, bonusEventsBetween, activeCampaign, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };
 })();
