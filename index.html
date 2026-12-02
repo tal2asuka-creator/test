@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-13">
+<link rel="stylesheet" href="style.css?v=20261202-14">
 </head>
 <body>
 <header>
@@ -44,6 +44,18 @@
 </div>
 
 <main>
+  <section class="card wide pending-card" id="pendingCard" hidden>
+    <div class="head">
+      <h2>上場予定の株 <small id="pendingCount"></small></h2>
+      <button type="button" class="plain help-btn" data-open-ipo-help>? 予約のルール</button>
+    </div>
+    <table id="pendingTable" class="stock-table">
+      <thead><tr><th>#</th><th>株</th><th>上場日時</th><th class="num">予約単価</th><th class="num">上場時株価(予定)</th><th class="num">予約合計</th><th class="bar-col">予約比率</th><th>予約</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">上場までは予約だけができます。予約単価・前払い額は、全員の予約株数によって変わります(他の人の予約が増えると上がります)。</p>
+  </section>
+
   <section class="card wide">
     <div class="head">
       <h2>株の一覧 <small id="totalIssued"></small></h2>
@@ -67,7 +79,7 @@
       <a href="rules.html#ipo">ルール説明ページで詳しく見る →</a>
       <button type="button" id="ipoHelpClose" class="plain">閉じる</button>
     </div>
-    <table id="stockTable">
+    <table id="stockTable" class="stock-table">
       <thead><tr><th>#</th><th>株</th><th>株価</th><th>前日比</th><th>先週比</th><th>1ヶ月前比</th><th>時価総額</th><th>発行株数</th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
@@ -144,10 +156,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-13"></script>
-<script src="logic.js?v=20261202-13"></script>
-<script src="backend.js?v=20261202-13"></script>
-<script src="history-chart.js?v=20261202-13"></script>
-<script src="app.js?v=20261202-13"></script>
+<script src="firebase-config.js?v=20261202-14"></script>
+<script src="logic.js?v=20261202-14"></script>
+<script src="backend.js?v=20261202-14"></script>
+<script src="history-chart.js?v=20261202-14"></script>
+<script src="app.js?v=20261202-14"></script>
 </body>
 </html>

@@ -71,14 +71,13 @@ function pendingRow(s, i, u, kept) {
   const val = kept[s.id] ?? (mine ? mine.requested : 1);
   const max = u ? L.maxReservable(state, s.id, u.key) : 0;
   return `
-    <tr class="pending-row">
+    <tr>
       <td>${i + 1}</td>
-      <td><strong>${esc(s.name)}</strong> <span class="badge">上場前</span>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}
-        <br><small class="muted">上場: ${whenText(s.listAt)}</small></td>
-      <td class="num"><small class="muted">予約単価</small><br><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
-      <td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td>
-      <td class="num muted"><small>上場時株価(予定)</small><br>${fmt(s.listPriceEst)}pt</td>
-      <td class="num"><small class="muted">予約</small><br>${s.reservedN.toLocaleString()}</td>
+      <td><strong>${esc(s.name)}</strong>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
+      <td>${whenText(s.listAt)}</td>
+      <td class="num"><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
+      <td class="num">${fmt(s.listPriceEst)}pt</td>
+      <td class="num">${s.reservedN.toLocaleString()}</td>
       <td class="holders">${holdersHtml(s)}</td>
       <td><div class="trade">
         <input type="number" min="0" step="1" value="${esc(val)}" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>
@@ -142,12 +141,19 @@ function render() {
   const held = Object.fromEntries((u?.holdings || []).map((h) => [h.stockId, h.qty]));
 
   // 株テーブル(入力中の値は保持)
-  $("#totalIssued").textContent = `発行株数合計 ${state.totalIssued.toLocaleString()}株 / ${state.stocks.length}銘柄`;
+  const listedStocks = state.stocks.filter((s) => s.listed);
+  const pendingStocks = state.stocks.filter((s) => !s.listed).sort((a, b) => a.listAt - b.listAt);
+  $("#totalIssued").textContent = `発行株数合計 ${state.totalIssued.toLocaleString()}株 / ${listedStocks.length}銘柄`;
   const kept = {};
-  const opened = new Set([...document.querySelectorAll("#stockTable details[open]")].map((d) => d.dataset.id));
-  document.querySelectorAll("#stockTable input[data-id]").forEach((i) => (kept[i.dataset.id] = i.value));
-  $("#stockTable tbody").innerHTML = state.stocks.length ? state.stocks.map((s, i) => {
-    if (!s.listed) return pendingRow(s, i, u, kept);
+  const opened = new Set([...document.querySelectorAll(".stock-table details[open]")].map((d) => d.dataset.id));
+  document.querySelectorAll(".stock-table input[data-id]").forEach((i) => (kept[i.dataset.id] = i.value));
+
+  // 上場予定の株(別枠)
+  $("#pendingCard").hidden = !pendingStocks.length;
+  $("#pendingCount").textContent = pendingStocks.length ? `${pendingStocks.length}銘柄` : "";
+  $("#pendingTable tbody").innerHTML = pendingStocks.map((s, i) => pendingRow(s, i, u, kept)).join("");
+
+  $("#stockTable tbody").innerHTML = listedStocks.length ? listedStocks.map((s, i) => {
     const qty = Number(kept[s.id] ?? 1);
     const max = u ? L.maxBuyable(s.issued, u.cash) : 0;
     return `
@@ -170,8 +176,8 @@ function render() {
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>
     </tr>`;
-  }).join("") : '<tr><td colspan="10" class="muted">まだ株がありません。ログインして新規登録してください。</td></tr>';
-  opened.forEach((id) => { const d = document.querySelector(`#stockTable details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
+  }).join("") : `<tr><td colspan="10" class="muted">${pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
+  opened.forEach((id) => { const d = document.querySelector(`.stock-table details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 自分の収支
   if (u) {
@@ -330,6 +336,10 @@ const toggleIpoHelp = (open) => {
 };
 $("#ipoHelpBtn").addEventListener("click", () => toggleIpoHelp($("#ipoHelp").hidden));
 $("#ipoHelpClose").addEventListener("click", () => toggleIpoHelp(false));
+// 「上場予定の株」の「? 予約のルール」: 株の一覧の説明を開いてそこへ移動
+document.querySelector("[data-open-ipo-help]").addEventListener("click", () => {
+  toggleIpoHelp(true); $("#ipoHelp").scrollIntoView({ behavior: "smooth", block: "center" });
+});
 
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -377,21 +387,23 @@ $("#stockForm").addEventListener("submit", async (e) => {
   } catch (err) { toast(err.message); }
 });
 
-$("#stockTable").addEventListener("input", (e) => {
+const onStockInput = (e) => {
   const inp = e.target.closest("input[data-id]");
   if (!inp || !state) return;
   const s = state.stocks.find((x) => x.id === inp.dataset.id);
   const el = document.querySelector(`[data-est="${CSS.escape(inp.dataset.id)}"]`);
   if (s && el) el.textContent = s.listed ? estimateText(s, Number(inp.value)) : reserveEstimate(s, Number(inp.value));
-});
+};
+$("#stockTable").addEventListener("input", onStockInput);
+$("#pendingTable").addEventListener("input", onStockInput);
 
-$("#stockTable").addEventListener("click", async (e) => {
+const onStockClick = async (e) => {
   const link = e.target.closest("[data-stock-link]");
   if (link && window.showStockChart) { window.showStockChart(link.dataset.stockLink); return; }
   const b = e.target.closest("button[data-act]");
   if (!b || b.disabled) return;
   const id = b.dataset.id;
-  const qty = Number(document.querySelector(`#stockTable input[data-id="${CSS.escape(id)}"]`).value);
+  const qty = Number(e.currentTarget.querySelector(`input[data-id="${CSS.escape(id)}"]`).value);
   b.disabled = true;
   if (b.dataset.act === "reserve" || b.dataset.act === "cancel") {
     try {
@@ -413,7 +425,9 @@ $("#stockTable").addEventListener("click", async (e) => {
       : `「${id}」を${qty}株売却しました(${fmt(r.amount)}pt / 損益 ${r.pnl >= 0 ? "+" : ""}${fmt(r.pnl)}pt)`);
   } catch (err) { toast(err.message); }
   b.disabled = false;
-});
+};
+$("#stockTable").addEventListener("click", onStockClick);
+$("#pendingTable").addEventListener("click", onStockClick);
 
 if (backend.mode === "local") {
   const b = $("#modeBanner");
