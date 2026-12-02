@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>株の詳細 - 界隈市場</title>
+<link rel="stylesheet" href="style.css?v=20261202-19">
+</head>
+<body>
+<header>
+  <h1>界隈市場</h1>
+  <div class="me">
+    <a class="rules-link" href="ranking.html">ランキング</a>
+    <a class="rules-link" href="rules.html">ルール説明</a>
+    <a class="rules-link" href="index.html">← マーケットに戻る</a>
+  </div>
+</header>
+<div id="modeBanner"></div>
+
+<main class="detail-page">
+  <section class="card wide" id="stockHead"><p class="muted">読み込み中…</p></section>
+
+  <section class="card wide" id="statsCard" hidden>
+    <h2>株価と指標</h2>
+    <div class="stat-grid" id="stats"></div>
+  </section>
+
+  <section class="card wide" id="chartSection" hidden>
+    <div class="head" id="chartCard">
+      <h2>株価の値動き</h2>
+      <div class="tabs" id="chartTabs" hidden><button type="button" class="tab active" data-chart="price">株価</button></div>
+    </div>
+    <div class="chart-controls">
+      <div class="tabs" id="periodTabs">
+        <button type="button" class="tab" data-period="day">1日</button>
+        <button type="button" class="tab" data-period="week">1週間</button>
+        <button type="button" class="tab" data-period="month">1ヶ月</button>
+        <button type="button" class="tab" data-period="year">1年</button>
+        <button type="button" class="tab active" data-period="all">全期間</button>
+      </div>
+      <div class="period-nav">
+        <button type="button" class="navbtn" id="periodPrev" title="前の期間">◀</button>
+        <span id="periodLabel"></span>
+        <button type="button" class="navbtn" id="periodNext" title="次の期間">▶</button>
+      </div>
+      <label id="stockSelectWrap" hidden><select id="stockSelect"></select></label>
+    </div>
+    <div class="chart-box"><canvas id="historyChart"></canvas></div>
+    <p class="note" id="chartNote"></p>
+  </section>
+
+  <section class="card" id="myCard" hidden>
+    <h2>あなたの保有</h2>
+    <div id="myPos"></div>
+  </section>
+
+  <section class="card" id="volCard" hidden>
+    <h2>売買の状況(出来高)</h2>
+    <div id="volume"></div>
+  </section>
+
+  <section class="card wide" id="histCard" hidden>
+    <div class="head">
+      <h2>取引履歴 <small id="histCount"></small></h2>
+      <div class="tabs" id="histFilter">
+        <button type="button" class="tab active" data-filter="all">すべて</button>
+        <button type="button" class="tab" data-filter="buy">購入</button>
+        <button type="button" class="tab" data-filter="sell">売却</button>
+      </div>
+    </div>
+    <table id="histTable">
+      <thead><tr><th>日時</th><th>種類</th><th class="num">株数</th><th class="num">平均単価</th><th class="num">金額</th><th class="num">取引後の株価</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p><button type="button" id="moreBtn" class="plain" hidden>さらに表示</button></p>
+    <p class="note">誰が売買したかは表示しません(あなた自身の取引にだけ「あなた」と表示されます)。</p>
+  </section>
+</main>
+
+<div id="toast"></div>
+<script>window.CHART_FIXED_STOCK = new URLSearchParams(location.search).get("id") || "";</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js?v=20261202-19"></script>
+<script src="logic.js?v=20261202-19"></script>
+<script src="backend.js?v=20261202-19"></script>
+<script src="history-chart.js?v=20261202-19"></script>
+<script src="stock.js?v=20261202-19"></script>
+</body>
+</html>

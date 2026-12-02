@@ -367,7 +367,7 @@
     stocks.forEach((s) => s.holders.sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "ja")));
     return { totalIssued: T, stocks, users, ipo: { open, cash: ipoCash },
              trades: recentEvents(tradesAsc, nameOfUid, now, Math.min(now, ...usersArr.map((u) => u.createdAt || now)), stocks, listInfo),
-             history: buildHistory(tradesAsc), tradeCount: tradesAsc.length, now,
+             history: buildHistory(tradesAsc), tradeCount: tradesAsc.length, allTrades: tradesAsc, now,
              nextBonus: nextBonusDay(now), firstTime: Math.min(now, ...stocksArr.map((s) => s.createdAt || now)) };
   }
 

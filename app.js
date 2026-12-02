@@ -74,7 +74,7 @@ function pendingRow(s, i, u, kept) {
   return `
     <tr>
       <td>${i + 1}</td>
-      <td><strong>${esc(s.name)}</strong>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
+      <td><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="この株の詳細を見る">${esc(s.name)}</a>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
       <td>${whenText(s.listAt)}</td>
       <td class="num"><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
       <td class="num">${fmt(s.listPriceEst)}pt</td>
@@ -160,7 +160,7 @@ function render() {
     return `
     <tr>
       <td>${i + 1}</td>
-      <td><strong class="stock-link" data-stock-link="${esc(s.id)}" title="この株のグラフを表示">${esc(s.name)}</strong>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
+      <td><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="この株の詳細(取引履歴など)を見る">${esc(s.name)}</a>${s.creator ? `<br><small class="muted">by ${esc(s.creator)}</small>` : ""}</td>
       <td class="num"><strong>${fmt(s.price)}pt</strong></td>
       <td class="num">${signedPct(s.dayPct)}</td>
       <td class="num">${signedPct(s.weekPct)}</td>

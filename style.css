@@ -119,3 +119,17 @@ th.sortable .sort-mark { color: #b0b6c0; font-size: 11px; }
 th.sortable.sorted { color: #1d2330; }
 th.sortable.sorted .sort-mark { color: #2b5cd6; }
 #tradeList li.my-trade { background: #f3f7ff; }
+a.stock-link { color: inherit; font-weight: 700; text-decoration: none; }
+a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
+.detail-page { max-width: 1100px; }
+.stock-title { font-size: 22px; display: flex; align-items: center; gap: 8px; }
+.badge.listed { background: #e7f6ec; color: #15803d; border-color: #b7e3c5; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.stat-grid div, .summary div { background: #f4f5f7; border-radius: 8px; padding: 8px 10px; }
+.stat-grid small, .summary small { display: block; color: #6b7280; font-size: 12px; }
+.stat-grid strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.stat-grid em, .summary em { display: block; font-style: normal; font-size: 11px; color: #6b7280; margin-top: 2px; }
+.kind-buy { color: #1f5fb0; font-weight: 600; }
+.kind-sell { color: #c2410c; font-weight: 600; }
+.kind-listing { color: #15803d; font-weight: 600; }
+#histTable td { font-size: 13px; }

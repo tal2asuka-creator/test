@@ -10,6 +10,9 @@
 
   let chart = null, lastKey = "", lastState = null, lastMe = "";
   let mode = "price", period = "all", offset = 0, stockSel = "";
+  // 株の詳細ページでは、表示する銘柄を固定(window.CHART_FIXED_STOCK)
+  const FIXED = window.CHART_FIXED_STOCK || null;
+  if (FIXED) stockSel = FIXED;
 
   const $ = (s) => document.querySelector(s);
   const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
@@ -75,7 +78,7 @@
     const h = state.history;
     let shown, note = "";
     const listed = state.stocks.filter((s) => s.listed); // 上場済みの株のみ
-    if (stockSel && listed.some((s) => s.id === stockSel)) {
+    if (FIXED || (stockSel && listed.some((s) => s.id === stockSel))) {
       shown = listed.filter((s) => s.id === stockSel);
     } else {
       const ranked = [...listed].sort((a, b) => b.price - a.price);
@@ -85,7 +88,14 @@
     const byCreated = [...shown].sort((a, b) => a.createdAt - b.createdAt);
     const datasets = [];
     byCreated.forEach((s, i) => {
-      const data = seriesData(h, win, (s.listAt ?? s.createdAt) || 0, (p) => p.prices[s.id], 100);
+      // 予約を経て上場した株は、上場時の株価から線を始める
+      let startPrice = 100;
+      if (s.listAt != null) {
+        let k = h.findIndex((p) => p.prices[s.id] !== undefined);
+        while (k >= 0 && k + 1 < h.length && h[k + 1].time === h[k].time) k++; // 同時刻の割当をすべて反映した後
+        if (k >= 0) startPrice = h[k].prices[s.id];
+      }
+      const data = seriesData(h, win, (s.listAt ?? s.createdAt) || 0, (p) => p.prices[s.id], startPrice);
       if (data) datasets.push({ label: s.name, data, borderColor: PALETTE[i], backgroundColor: PALETTE[i] });
     });
     if (datasets.length === 1) {
@@ -147,7 +157,8 @@
     const nav = ["day", "week", "month"].includes(period);
     $("#periodPrev").disabled = !nav;
     $("#periodNext").disabled = !nav || offset >= 0;
-    $("#stockSelectWrap").hidden = mode !== "price";
+    $("#stockSelectWrap").hidden = mode !== "price" || !!FIXED;
+    if (FIXED) return;
     // 銘柄リスト(選択は維持)
     const sel = $("#stockSelect");
     const listedStocks = state.stocks.filter((s) => s.listed);

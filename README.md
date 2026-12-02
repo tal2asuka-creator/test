@@ -69,6 +69,7 @@ Firebase コンソールの Firestore で `users` `stocks` `trades` コレクシ
 ## ファイル構成
 
 - `index.html` … 画面
+- `stock.html`, `stock.js` … 株の詳細ページ(株の一覧で株名を押すと開く。指標・株価グラフ・出来高・取引履歴・自分の保有)
 - `ranking.html`, `ranking.js` … ランキングページ(右上の「ランキング」から開く)
 - `rules.html` … ルール説明ページ(右上の「ルール説明」から開く。文章はこのファイルを直接編集)
 - `style.css` … デザイン
