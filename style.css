@@ -138,3 +138,10 @@ a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
 .plain-ol { margin: 0; padding-left: 1.4em; font-size: 14px; line-height: 1.9; }
 .rules-link.mypage-link { background: #2b5cd6; border-color: #2b5cd6; }
 #tradeStats { margin-bottom: 10px; }
+/* 株名の欄は幅を固定し、長い名前は欄の中で横スクロール */
+.name-cell { width: 150px; max-width: 150px; }
+.name-scroll { max-width: 150px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; padding-bottom: 2px; }
+.name-scroll::-webkit-scrollbar { height: 4px; }
+.name-scroll::-webkit-scrollbar-thumb { background: #cbd0d8; border-radius: 2px; }
+#holdings .name-scroll, #reservations .name-scroll, #histTable .name-scroll { max-width: 160px; }
+.stock-title { overflow-wrap: anywhere; }

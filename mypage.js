@@ -9,7 +9,7 @@
   const pct = (n) => `<span class="${cls(n)}">${n > 0.005 ? "+" : ""}${n.toFixed(2)}%</span>`;
   const WD = ["日", "月", "火", "水", "木", "金", "土"];
   const when = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  const link = (id) => `<a class="stock-link" href="stock.html?id=${encodeURIComponent(id)}">${esc(id)}</a>`;
+  const link = (id) => `<div class="name-scroll"><a class="stock-link" href="stock.html?id=${encodeURIComponent(id)}" title="${esc(id)}">${esc(id)}</a></div>`;
   const tile = (label, value, sub = "") => `<div><small>${label}</small><strong>${value}</strong>${sub ? `<em>${sub}</em>` : ""}</div>`;
   const CARDS = ["#accountCard", "#summaryCard", "#rankCard", "#planSummaryCard", "#holdCard", "#resCard", "#chartSection", "#histCard", "#bonusCard"];
 
