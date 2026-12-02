@@ -81,7 +81,7 @@ function render() {
   if (c) {
     const last = c.from + Math.floor((c.until - 1 - c.from) / c.interval) * c.interval;
     const d = (t) => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()}(${"日月火水木金土"[x.getDay()]}) ${x.getHours()}:00`; };
-    cb.innerHTML = `<strong>【期間限定】${esc(c.label)}:</strong> ${d(c.from)} 〜 ${d(last)} の間、3時間ごと(0時から21時までの7回)に全ユーザーへ <strong>${fmt(c.amount)}pt</strong> を配布します!`
+    cb.innerHTML = `<strong>【期間限定】${esc(c.label)}:</strong> ${d(c.from)} 〜 ${d(last)} の間、3時間ごと(0時から21時までの8回)に全ユーザーへ <strong>${fmt(c.amount)}pt</strong> を配布します!`
       + (c.next ? ` <span class="muted">次回: ${d(c.next)}</span>` : "")
       + `<br><small>このキャンペーンで配られた分も、新規登録者の初期資金への上乗せに含まれます。積立の対象は週末ボーナスのみです。</small>`;
   }
