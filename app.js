@@ -142,7 +142,8 @@ function render() {
   const held = Object.fromEntries((u?.holdings || []).map((h) => [h.stockId, h.qty]));
 
   // 株テーブル(入力中の値は保持)
-  const listedStocks = state.stocks.filter((s) => s.listed);
+  const listedStocks = sortStocks(state.stocks.filter((s) => s.listed));
+  updateSortMarks();
   const pendingStocks = state.stocks.filter((s) => !s.listed).sort((a, b) => a.listAt - b.listAt);
   $("#totalIssued").textContent = `発行株数合計 ${state.totalIssued.toLocaleString()}株 / ${listedStocks.length}銘柄`;
   const kept = {};
@@ -328,6 +329,33 @@ async function maybeRunTsumitate() {
   } catch (err) { console.error(err); toast("積立の実行に失敗しました: " + err.message); }
   tsumitateRunning = false;
 }
+
+// ---------- 株の一覧の並び替え ----------
+// 見出しを押すたびに 降順 → 昇順 → 元の順(発行株数の多い順) と切り替わる
+let sortKey = null, sortDir = -1;
+try { const v = JSON.parse(localStorage.getItem("kabu-sort") || "null"); if (v) { sortKey = v.key; sortDir = v.dir; } } catch {}
+function sortStocks(list) {
+  if (!sortKey) return list;
+  return [...list].sort((a, b) => sortDir * ((a[sortKey] ?? 0) - (b[sortKey] ?? 0)) || a.createdAt - b.createdAt);
+}
+function updateSortMarks() {
+  document.querySelectorAll("#stockTable th[data-sort]").forEach((th) => {
+    const on = th.dataset.sort === sortKey;
+    th.classList.toggle("sorted", on);
+    th.querySelector(".sort-mark").textContent = on ? (sortDir < 0 ? " ▼" : " ▲") : " ⇅";
+    th.title = on ? (sortDir < 0 ? "降順(大きい順)。クリックで昇順" : "昇順(小さい順)。クリックで元の順") : "クリックで並び替え(降順)";
+  });
+}
+document.querySelector("#stockTable thead").addEventListener("click", (e) => {
+  const th = e.target.closest("th[data-sort]");
+  if (!th) return;
+  const k = th.dataset.sort;
+  if (sortKey !== k) { sortKey = k; sortDir = -1; }
+  else if (sortDir < 0) sortDir = 1;
+  else sortKey = null;
+  try { localStorage.setItem("kabu-sort", JSON.stringify(sortKey ? { key: sortKey, dir: sortDir } : null)); } catch {}
+  if (state) render();
+});
 
 // ---------- イベント ----------
 // 新規登録・上場のルール(株の一覧の登録ボタン左)

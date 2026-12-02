@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261202-15">
+<link rel="stylesheet" href="style.css?v=20261202-16">
 </head>
 <body>
 <header>
@@ -89,7 +89,7 @@
       <button type="button" id="ipoHelpClose" class="plain">閉じる</button>
     </div>
     <table id="stockTable" class="stock-table">
-      <thead><tr><th>#</th><th>株</th><th>株価</th><th>前日比</th><th>先週比</th><th>1ヶ月前比</th><th>時価総額</th><th>発行株数</th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
+      <thead><tr><th>#</th><th>株</th><th class="num sortable" data-sort="price" title="クリックで並び替え">株価<span class="sort-mark"></span></th><th class="num sortable" data-sort="dayPct" title="クリックで並び替え">前日比<span class="sort-mark"></span></th><th class="num sortable" data-sort="weekPct" title="クリックで並び替え">先週比<span class="sort-mark"></span></th><th class="num sortable" data-sort="monthPct" title="クリックで並び替え">1ヶ月前比<span class="sort-mark"></span></th><th class="num sortable" data-sort="marketCap" title="クリックで並び替え">時価総額<span class="sort-mark"></span></th><th class="num sortable" data-sort="issued" title="クリックで並び替え">発行株数<span class="sort-mark"></span></th><th class="bar-col">持株比率</th><th>取引</th></tr></thead>
       <tbody></tbody>
     </table>
     <p class="note"><b>新しく登録した株は3日後に上場し、それまでは予約のみできます</b>(詳しくは右上の「? 新規登録・上場のルール」)。<br>
@@ -165,10 +165,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261202-15"></script>
-<script src="logic.js?v=20261202-15"></script>
-<script src="backend.js?v=20261202-15"></script>
-<script src="history-chart.js?v=20261202-15"></script>
-<script src="app.js?v=20261202-15"></script>
+<script src="firebase-config.js?v=20261202-16"></script>
+<script src="logic.js?v=20261202-16"></script>
+<script src="backend.js?v=20261202-16"></script>
+<script src="history-chart.js?v=20261202-16"></script>
+<script src="app.js?v=20261202-16"></script>
 </body>
 </html>
