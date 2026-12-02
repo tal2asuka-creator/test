@@ -31,6 +31,8 @@
     // セキュリティソフトや広告ブロッカー、社内ネットワーク等で通常の通信方式が遮られても
     // つながるよう、遮られにくい通信方式(ロングポーリング)を使う
     db.settings({ experimentalForceLongPolling: true });
+    // 読み込んだデータをブラウザに保存し、次回(他のページを含む)はすぐ表示する
+    db.enablePersistence({ synchronizeTabs: true }).catch((e) => console.warn("オフライン保存は使用できません", e.code));
     const auth = firebase.auth();
     let users = [], stocks = [], trades = [];
     const ready = { users: false, stocks: false, trades: false };
@@ -78,10 +80,12 @@
 
     return {
       mode: "firebase",
-      subscribe(cb) {
+      // opts.partial = true のとき、取引履歴が届く前でもユーザー・株がそろった時点で一度表示する
+      subscribe(cb, opts = {}) {
         const emit = () => {
           resolveSession();
           if (ready.users && ready.stocks && ready.trades) cb(L.buildState(users, stocks, trades));
+          else if (opts.partial && ready.users && ready.stocks) cb(L.buildState(users, stocks, []), null, true);
         };
         const onErr = (e) => { console.error(e); cb(null, e); };
         db.collection("users").onSnapshot((s) => {
