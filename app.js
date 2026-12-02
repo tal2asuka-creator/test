@@ -150,9 +150,11 @@ function render() {
 
   // 株テーブル(入力中の値は保持)
   renderCategoryControls();
-  const listedStocks = sortStocks(state.stocks.filter((s) => s.listed && catMatch(s)));
+  const allListed = state.stocks.filter((s) => s.listed && catMatch(s));
+  const listedStocks = sortStocks(allListed.filter(searchMatch));
   updateSortMarks();
-  const pendingStocks = state.stocks.filter((s) => !s.listed).sort((a, b) => a.listAt - b.listAt);
+  const pendingStocks = state.stocks.filter((s) => !s.listed && searchMatch(s)).sort((a, b) => a.listAt - b.listAt);
+  $("#searchCount").textContent = searchWords.length ? `${listedStocks.length}件ヒット` : "";
   $("#totalIssued").textContent = `発行株数合計 ${state.totalIssued.toLocaleString()}株 / ${listedStocks.length}銘柄`;
   const kept = {};
   const opened = new Set([...document.querySelectorAll(".stock-table details[open]")].map((d) => d.dataset.id));
@@ -185,7 +187,7 @@ function render() {
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>
     </tr>`;
-  }).join("") : `<tr><td colspan="9" class="muted">${catFilter ? "このカテゴリーの上場済みの株はありません。" : pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
+  }).join("") : `<tr><td colspan="9" class="muted">${searchWords.length ? "検索に一致する上場済みの株はありません。" : catFilter ? "このカテゴリーの上場済みの株はありません。" : pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
   opened.forEach((id) => { const d = document.querySelector(`.stock-table details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
   // 「あなたの収支」はマイページ(mypage.html)に移動
@@ -316,6 +318,22 @@ async function maybeRunTsumitate() {
   } catch (err) { console.error(err); toast("積立の実行に失敗しました: " + err.message); }
   tsumitateRunning = false;
 }
+
+// ---------- ワード検索 ----------
+// 全角/半角・大文字/小文字・ひらがな/カタカナの違いを無視して、名前・カテゴリー・登録者から探す。
+// スペース区切りで複数語を入れると、すべてを含む株だけを表示(AND 検索)
+const normalize = (s) => String(s || "").normalize("NFKC").toLowerCase()
+  .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+let searchWords = [];
+const searchMatch = (s) => {
+  if (!searchWords.length) return true;
+  const text = normalize(`${s.name} ${s.category || ""} ${s.creator || ""}`);
+  return searchWords.every((w) => text.includes(w));
+};
+$("#stockSearch").addEventListener("input", (e) => {
+  searchWords = normalize(e.target.value).split(/\s+/).filter(Boolean);
+  if (state) render();
+});
 
 // ---------- カテゴリー ----------
 const NEW_CAT = "__new__";

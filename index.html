@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261203-1">
+<link rel="stylesheet" href="style.css?v=20261203-2">
 </head>
 <body>
 <header>
@@ -71,7 +71,8 @@
   <section class="card wide">
     <div class="head">
       <h2>株の一覧 <small id="totalIssued"></small>
-        <select id="catFilter" class="cat-filter" title="カテゴリーで絞り込み"></select></h2>
+        <select id="catFilter" class="cat-filter" title="カテゴリーで絞り込み"></select>
+        <span class="search-box"><input id="stockSearch" type="search" placeholder="株を検索(名前・カテゴリー・登録者)" autocomplete="off"><small id="searchCount" class="muted"></small></span></h2>
       <div class="inline">
       <button type="button" id="ipoHelpBtn" class="plain help-btn" aria-expanded="false"> 新規登録・上場のルール</button>
       <form id="stockForm" class="inline">
@@ -173,10 +174,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261203-1"></script>
-<script src="logic.js?v=20261203-1"></script>
-<script src="backend.js?v=20261203-1"></script>
-<script src="history-chart.js?v=20261203-1"></script>
-<script src="app.js?v=20261203-1"></script>
+<script src="firebase-config.js?v=20261203-2"></script>
+<script src="logic.js?v=20261203-2"></script>
+<script src="backend.js?v=20261203-2"></script>
+<script src="history-chart.js?v=20261203-2"></script>
+<script src="app.js?v=20261203-2"></script>
 </body>
 </html>

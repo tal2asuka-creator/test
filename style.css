@@ -152,3 +152,6 @@ a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
 .cat-select { max-width: 170px; }
 .cat-new { width: 150px; }
 .cat-panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #f8f5ff; border: 1px solid #ddd2fb; border-radius: 8px; padding: 8px 12px; margin: 4px 0 10px; font-size: 14px; }
+.search-box { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-weight: normal; }
+#stockSearch { font-size: 13px; padding: 4px 8px; width: 240px; }
+#searchCount { font-size: 12px; }
