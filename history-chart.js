@@ -13,6 +13,9 @@
   // 株の詳細ページでは、表示する銘柄を固定(window.CHART_FIXED_STOCK)
   const FIXED = window.CHART_FIXED_STOCK || null;
   if (FIXED) stockSel = FIXED;
+  // マイページでは、自分の収支だけを表示(window.CHART_ONLY_ME)
+  const ONLY_ME = !!window.CHART_ONLY_ME;
+  if (ONLY_ME) mode = "pnl";
 
   const $ = (s) => document.querySelector(s);
   const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
@@ -109,6 +112,7 @@
     const h = state.history;
     let shown = state.users.slice(0, MAX_SERIES); // 収支順
     const meUser = state.users.find((u) => u.name === me);
+    if (ONLY_ME) shown = meUser ? [meUser] : [];
     if (meUser && !shown.includes(meUser)) shown = [...shown.slice(0, MAX_SERIES - 1), meUser];
     const byCreated = [...shown].sort((a, b) => a.createdAt - b.createdAt);
     const datasets = [];
@@ -117,8 +121,9 @@
       if (data) datasets.push({ label: u.name, data, borderColor: PALETTE[i], backgroundColor: PALETTE[i],
                                 borderWidth: u.name === me ? 3.5 : 2 });
     });
-    const note = (state.users.length > shown.length ? `収支上位${shown.length}人${meUser ? "(とあなた)" : ""}を表示しています。` : "")
-      + "収支 = 総資産 − 元手(初期所持金+週末ボーナス)。太線があなたです。";
+    const note = (!ONLY_ME && state.users.length > shown.length ? `収支上位${shown.length}人${meUser ? "(とあなた)" : ""}を表示しています。` : "")
+      + (ONLY_ME ? "収支 = 総資産 − 元手(初期資金+受け取ったボーナス)。ボーナスは含まない売買の損益です。"
+                 : "収支 = 総資産 − 元手(初期所持金+週末ボーナス)。太線があなたです。");
     return { datasets, note, yTitle: "収支 (pt)", signed: true };
   }
 

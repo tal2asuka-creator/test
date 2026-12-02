@@ -133,3 +133,8 @@ a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
 .kind-sell { color: #c2410c; font-weight: 600; }
 .kind-listing { color: #15803d; font-weight: 600; }
 #histTable td { font-size: 13px; }
+.plain-list { list-style: none; padding: 0; margin: 0; font-size: 14px; max-height: 320px; overflow-y: auto; }
+.plain-list li { padding: 5px 0; border-bottom: 1px solid #eceef2; }
+.plain-ol { margin: 0; padding-left: 1.4em; font-size: 14px; line-height: 1.9; }
+.rules-link.mypage-link { background: #2b5cd6; border-color: #2b5cd6; }
+#tradeStats { margin-bottom: 10px; }

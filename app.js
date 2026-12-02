@@ -179,30 +179,7 @@ function render() {
   }).join("") : `<tr><td colspan="9" class="muted">${pendingStocks.length ? "上場済みの株はまだありません。上の「上場予定の株」で予約できます。" : "まだ株がありません。ログインして新規登録してください。"}</td></tr>`;
   opened.forEach((id) => { const d = document.querySelector(`.stock-table details[data-id="${CSS.escape(id)}"]`); if (d) d.open = true; });
 
-  // 自分の収支
-  if (u) {
-    $("#myPanel").className = "";
-    $("#myPanel").innerHTML = `
-      <div class="summary">
-        <div><small>総資産(所持金+保有株+予約の前払い)</small><strong>${fmt(u.assets)}pt</strong></div>
-        <div><small>収支(元手 ${fmt(u.principal)}pt から)</small><strong>${signed(u.total)}</strong></div>
-        <div><small>所持金</small><strong>${fmt(u.cash)}pt</strong></div>
-        <div><small>保有株の評価額</small><strong>${fmt(u.value)}pt</strong></div>
-        <div><small>実現損益(売却済み)</small><strong>${signed(u.realized)}</strong></div>
-        <div><small>含み損益</small><strong>${signed(u.unrealized)}</strong></div>
-      </div>
-      ${u.reservations.length ? `<p class="res-list"><b>予約中:</b> ${u.reservations.map((r) =>
-        `${esc(r.stockId)} ${r.qty}株(前払い ${fmt(r.paid)}pt、上場 ${whenText(r.listAt)})`).join(" / ")}</p>` : ""}
-      <p class="note">元手 = 初期資金 ${fmt(L.INITIAL_CASH + u.startBonus)}pt${u.startBonus ? `(100,000pt + 登録時の上乗せ ${fmt(u.startBonus)}pt)` : ""} + 登録後に受け取ったボーナス(週末・キャンペーン) ${fmt(u.bonusTotal)}pt。収支はボーナスを除いた売買の損益です。</p>
-      ${u.holdings.length ? `<table><thead><tr><th>株</th><th>保有</th><th>持株比率</th><th>平均取得単価</th><th>評価額</th><th>含み損益</th></tr></thead><tbody>
-        ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
-          <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(h.value)}</td><td class="num">${signed(h.unrealized)}</td></tr>`).join("")}
-      </tbody></table>
-      <p class="note">評価額は「今その株を全部売ったときに受け取れる金額」です(1株売るごとに株価が1pt下がる分を含みます)。</p>` : '<p class="muted">保有している株はありません</p>'}`;
-  } else {
-    $("#myPanel").className = "muted";
-    $("#myPanel").textContent = "ログインすると表示されます";
-  }
+  // 「あなたの収支」はマイページ(mypage.html)に移動
 
   renderPlans(u);
 

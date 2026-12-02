@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイページ - 界隈市場</title>
+<link rel="stylesheet" href="style.css?v=20261202-21">
+</head>
+<body>
+<header>
+  <h1>界隈市場 マイページ</h1>
+  <div class="me">
+    <a class="rules-link" href="ranking.html">ランキング</a>
+    <a class="rules-link" href="rules.html">ルール説明</a>
+    <a class="rules-link" href="index.html">← マーケットに戻る</a>
+  </div>
+</header>
+<div id="modeBanner"></div>
+
+<main class="detail-page">
+  <section class="card wide" id="loginNeeded" hidden>
+    <h2>ログインしてください</h2>
+    <p>マイページを見るには、<a href="index.html">マーケット</a>の右上からログインしてください。ログインした状態でこのページを開き直すと表示されます。</p>
+  </section>
+
+  <section class="card wide" id="accountCard" hidden></section>
+
+  <section class="card wide" id="summaryCard" hidden>
+    <h2>あなたの収支</h2>
+    <div class="stat-grid" id="summary"></div>
+    <p class="note" id="principalNote"></p>
+  </section>
+
+  <section class="card" id="rankCard" hidden>
+    <h2>ランキングでの順位 <a class="small-link" href="ranking.html">ランキングを見る →</a></h2>
+    <div id="ranks"></div>
+  </section>
+
+  <section class="card" id="planSummaryCard" hidden>
+    <h2>積立設定 <a class="small-link" href="index.html#planCard">マーケットで編集 →</a></h2>
+    <div id="planSummary"></div>
+  </section>
+
+  <section class="card wide" id="holdCard" hidden>
+    <h2>保有株 <small id="holdCount"></small></h2>
+    <div id="holdings"></div>
+  </section>
+
+  <section class="card wide" id="resCard" hidden>
+    <h2>予約中の株(上場前)</h2>
+    <div id="reservations"></div>
+  </section>
+
+  <section class="card wide" id="chartSection" hidden>
+    <div class="head" id="chartCard">
+      <h2>収支の推移</h2>
+      <div class="tabs" id="chartTabs" hidden><button type="button" class="tab active" data-chart="pnl">収支</button></div>
+    </div>
+    <div class="chart-controls">
+      <div class="tabs" id="periodTabs">
+        <button type="button" class="tab" data-period="day">1日</button>
+        <button type="button" class="tab" data-period="week">1週間</button>
+        <button type="button" class="tab" data-period="month">1ヶ月</button>
+        <button type="button" class="tab" data-period="year">1年</button>
+        <button type="button" class="tab active" data-period="all">全期間</button>
+      </div>
+      <div class="period-nav">
+        <button type="button" class="navbtn" id="periodPrev" title="前の期間">◀</button>
+        <span id="periodLabel"></span>
+        <button type="button" class="navbtn" id="periodNext" title="次の期間">▶</button>
+      </div>
+      <label id="stockSelectWrap" hidden><select id="stockSelect"></select></label>
+    </div>
+    <div class="chart-box"><canvas id="historyChart"></canvas></div>
+    <p class="note" id="chartNote"></p>
+  </section>
+
+  <section class="card wide" id="histCard" hidden>
+    <div class="head">
+      <h2>あなたの取引履歴 <small id="histCount"></small></h2>
+      <div class="tabs" id="histFilter">
+        <button type="button" class="tab active" data-filter="all">すべて</button>
+        <button type="button" class="tab" data-filter="buy">購入</button>
+        <button type="button" class="tab" data-filter="sell">売却</button>
+      </div>
+    </div>
+    <div class="stat-grid" id="tradeStats"></div>
+    <table id="histTable">
+      <thead><tr><th>日時</th><th>株</th><th>種類</th><th class="num">株数</th><th class="num">平均単価</th><th class="num">金額</th><th class="num">損益</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p><button type="button" id="moreBtn" class="plain" hidden>さらに表示</button></p>
+  </section>
+
+  <section class="card wide" id="bonusCard" hidden>
+    <h2>受け取ったボーナス <small id="bonusTotal"></small></h2>
+    <ul id="bonusList" class="plain-list"></ul>
+    <p class="note" id="nextBonusNote"></p>
+  </section>
+</main>
+
+<div id="toast"></div>
+<script>window.CHART_ONLY_ME = true;</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js?v=20261202-21"></script>
+<script src="logic.js?v=20261202-21"></script>
+<script src="backend.js?v=20261202-21"></script>
+<script src="history-chart.js?v=20261202-21"></script>
+<script src="mypage.js?v=20261202-21"></script>
+</body>
+</html>
