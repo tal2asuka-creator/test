@@ -47,9 +47,14 @@
     if (!c) throw new Error(`カテゴリーを選ぶか、新しいカテゴリー名を1〜${L.MAX_CATEGORY}文字で入力してください(「/」は使えません)`);
     return c;
   };
-  const checkListed = (sd) => {
+  const fmtTime = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const checkListed = (sd, side, stockId) => {
     if (sd.listAt != null && Date.now() < sd.listAt) throw new Error("上場前の株は予約のみできます");
     if (sd.listAt != null && !sd.final) throw new Error("上場処理中です。数秒後にもう一度お試しください");
+    if (side === "sell" && L.isSellLocked({ ...sd, id: stockId }, Date.now())) {
+      const from = sd.listAt + L.SELL_LOCK.min;
+      throw new Error(`上場直後のため、まだ売却できません(${fmtTime(from)}〜${fmtTime(from + L.SELL_LOCK.random)} のどこかで売却解禁)`);
+    }
   };
 
   const newUserDoc = (oldestCreatedAt, extra) => {
@@ -335,7 +340,7 @@
           const [s, u] = await Promise.all([t.get(stockRef), t.get(userRef)]);
           if (!u.exists) throw new Error("ユーザーが見つかりません");
           if (!s.exists) throw new Error("株が見つかりません");
-          checkListed(s.data());
+          checkListed(s.data(), side, stockId);
           const ud = applyDividends(settleDoc(u.data(), ctx), ctx);
           const bonus = L.applyBonus(ud, Date.now()); // 未反映のボーナスを所持金に加える
           const D = (ctx && ctx.openPaid) || 0;       // 予約の前払い分は使えない
@@ -493,7 +498,7 @@
         const u0 = db.users[current], s = db.stocks[stockId];
         if (!u0) throw new Error("売買するにはログインしてください");
         if (!s) throw new Error("株が見つかりません");
-        checkListed(s);
+        checkListed(s, side, stockId);
         const u = Object.assign(u0, applyDividends(settleDoc(u0, ctx), ctx));
         const bonus = L.applyBonus(u, Date.now());
         const D = (ctx && ctx.openPaid) || 0;

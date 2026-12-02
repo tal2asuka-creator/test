@@ -157,6 +157,15 @@
   // 予約株数の合計を N とすると、N株を1人で買う金額 buyCost(0, N) を予約株数の比率で全員が分担(前払い)。
   // 払えない人の予約は、払える範囲まで自動で減らす(全員の予約と所持金から毎回計算)。
   const LISTING_DELAY = 3 * DAY;
+  // 上場直後の売却禁止: 上場から 2日 + (0〜24時間のランダム) は売却できない
+  // (予約の平均単価は上場時の株価より安いので、上場直後に売ると確実に勝ててしまうため)
+  // 解禁時刻は銘柄名から決まるので、全員の画面で同じ。画面には「◯〜◯のどこか」とだけ表示
+  const SELL_LOCK = { min: 2 * DAY, random: DAY };
+  function sellUnlockAt(st) {
+    if (st.listAt == null) return null; // 予約制度より前の株は制限なし
+    return st.listAt + SELL_LOCK.min + (hash32("kabu-unlock:" + st.id) % 86400) * 1000;
+  }
+  const isSellLocked = (st, now) => st.listAt != null && now < sellUnlockAt(st);
   const isListed = (st, now) => st.listAt == null || now >= st.listAt;
   const ipoTotal = (N) => buyCost(0, N);
 
@@ -432,14 +441,18 @@
           .map(([k, x]) => ({ name: nameOfUid[k] || k, qty: x.qty, ratio: info.N ? x.qty / info.N : 0 }));
         return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, listed: false, issued: 0, price: BASE_PRICE,
                  reservedN: info.N, reserveAvg: info.avg, listPriceEst: priceOf(info.N), holders, change: 0,
+                 sellLocked: true, unlockFrom: st.listAt + SELL_LOCK.min, unlockTo: st.listAt + SELL_LOCK.min + SELL_LOCK.random,
                  marketCap: 0, dayPct: 0, weekPct: 0, monthPct: 0 };
       }
       const issued = st.final || !info ? st.issued || 0 : info.N; // 上場処理前は予約数がそのまま発行株数
       const price = priceOf(issued);
       const divYield = baseDividendRate(price * issued); // 今の時価総額での基準利回り(週)
+      const sellLocked = isSellLocked(st, now);
+      const unlockFrom = st.listAt != null ? st.listAt + SELL_LOCK.min : null;
+      const unlockTo = st.listAt != null ? unlockFrom + SELL_LOCK.random : null;
       const divPerShare = avgSellPrice(issued) * divYield; // 1株あたり配当の目安
       return { ...st, creator: nameOfUid[st.creatorUid] || st.creator, listed: true, needsFreeze: !!(info && !st.final),
-               freezeAlloc: info && !st.final ? info.alloc : null, issued, price, change: price - BASE_PRICE, divYield, divPerShare,
+               freezeAlloc: info && !st.final ? info.alloc : null, issued, price, change: price - BASE_PRICE, divYield, divPerShare, sellLocked, unlockFrom, unlockTo,
                marketCap: price * issued, holders: [],
                dayPct: pctChange(price, refPrice(st, atDay, dayAgo)),
                weekPct: pctChange(price, refPrice(st, atWeek, weekAgo)),
@@ -627,7 +640,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { MAX_CATEGORY, cleanCategory, DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+  window.KabuLogic = { SELL_LOCK, sellUnlockAt, isSellLocked, MAX_CATEGORY, cleanCategory, DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
                        pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, bonusEventsBetween, activeCampaign, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };

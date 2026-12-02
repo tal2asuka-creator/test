@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界隈市場</title>
-<link rel="stylesheet" href="style.css?v=20261203-2">
+<link rel="stylesheet" href="style.css?v=20261203-3">
 </head>
 <body>
 <header>
@@ -98,6 +98,7 @@
         <li>予約の代金は<b>前払い</b>です。予約株数の合計を1人で全部買う金額を、各ユーザーの予約株数の割合で分担します(全員同じ平均単価)。</li>
         <li>他の人の予約が増えると平均単価が上がり、前払い額も増えて所持金から差し引かれます。払えなくなった分は<b>予約株数が自動で減ります</b>。予約が減ったときは差額が所持金に戻ります。</li>
         <li>上場すると予約した株を受け取ります。上場時の株価は <b>100pt + 予約株数の合計</b> です。</li>
+        <li>上場してから<b>2日〜3日の間のランダムな時刻までは売却できません</b>(購入はできます)。解禁時刻は「◯〜◯のどこか」とだけ表示されます。</li>
       </ul>
       <div class="ex-mini">例: Aさん100株・Bさん300株(合計400株)→ 400株を1人で買うと119,800pt → 平均単価299.5pt。Aさんは29,950pt、Bさんは89,850ptを前払い。上場時の株価は500pt。</div>
       <a href="rules.html#ipo">ルール説明ページで詳しく見る →</a>
@@ -174,10 +175,10 @@
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js?v=20261203-2"></script>
-<script src="logic.js?v=20261203-2"></script>
-<script src="backend.js?v=20261203-2"></script>
-<script src="history-chart.js?v=20261203-2"></script>
-<script src="app.js?v=20261203-2"></script>
+<script src="firebase-config.js?v=20261203-3"></script>
+<script src="logic.js?v=20261203-3"></script>
+<script src="backend.js?v=20261203-3"></script>
+<script src="history-chart.js?v=20261203-3"></script>
+<script src="app.js?v=20261203-3"></script>
 </body>
 </html>

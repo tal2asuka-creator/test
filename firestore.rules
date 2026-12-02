@@ -38,11 +38,14 @@ service cloud.firestore {
         && request.resource.data.category.size() >= 1
         && request.resource.data.category.size() <= 20;
       allow update: if signedIn() && (
-        // 売買: 発行株数のみ変更。上場前・上場処理前の株は不可
+        // 売買: 発行株数のみ変更。上場前・上場処理前の株は不可。上場から48時間は売却(発行株数の減少)不可
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issued'])
           && request.resource.data.issued is int
           && request.resource.data.issued >= 0
-          && (resource.data.get('listAt', null) == null || resource.data.get('final', null) != null))
+          && (resource.data.get('listAt', null) == null || resource.data.get('final', null) != null)
+          && (request.resource.data.issued >= resource.data.issued
+              || resource.data.get('listAt', null) == null
+              || request.time.toMillis() >= resource.data.listAt + 172800000))
         // 予約: 上場前に、自分の分だけ変更
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservations'])
           && resource.data.get('listAt', null) != null

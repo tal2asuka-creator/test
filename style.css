@@ -155,3 +155,4 @@ a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
 .search-box { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-weight: normal; }
 #stockSearch { font-size: 13px; padding: 4px 8px; width: 240px; }
 #searchCount { font-size: 12px; }
+.lock-note { color: #b45309; font-size: 11px; }

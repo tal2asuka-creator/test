@@ -69,8 +69,9 @@
     // 保有株
     $("#holdCount").textContent = u.holdings.length ? `${u.holdings.length}銘柄` : "";
     const priceOf = Object.fromEntries(state.stocks.map((s) => [s.id, s.price]));
+    const lockedOf = Object.fromEntries(state.stocks.map((s) => [s.id, s.listed && s.sellLocked]));
     $("#holdings").innerHTML = u.holdings.length ? `<table><thead><tr><th>株</th><th class="num">保有</th><th class="num">持株比率</th><th class="num">平均取得単価</th><th class="num">今の株価</th><th class="num">取得額</th><th class="num">評価額</th><th class="num">含み損益</th><th class="num">損益率</th></tr></thead><tbody>
-      ${u.holdings.map((h) => `<tr><td>${link(h.stockId)}</td><td class="num">${fmt(h.qty)}株</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
+      ${u.holdings.map((h) => `<tr><td>${link(h.stockId)}${lockedOf[h.stockId] ? `<small class="lock-note">🔒 売却解禁前</small>` : ""}</td><td class="num">${fmt(h.qty)}株</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
         <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(priceOf[h.stockId] || 0)}pt</td><td class="num">${fmt(h.cost)}pt</td>
         <td class="num">${fmt(h.value)}pt</td><td class="num">${signed(h.unrealized)}</td><td class="num">${pct(h.cost > 0 ? h.unrealized / h.cost * 100 : 0)}</td></tr>`).join("")}
       </tbody></table><p class="note">評価額は「今その株を全部売ったときに受け取れる金額」です。</p>`

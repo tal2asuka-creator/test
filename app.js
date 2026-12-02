@@ -63,6 +63,10 @@ function whenText(t) {
 }
 const myCtx = () => { const u = myUser(); return u ? { openPaid: u.openPaid, unsettled: u.unsettled, divPending: u.divPending } : null; };
 
+// 売却解禁の時間帯の表示
+const shortTime = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const lockText = (s) => `${shortTime(s.unlockFrom)}〜${shortTime(s.unlockTo)}`;
+
 // 上場前の株: 予約の見積もり
 function reserveEstimate(stock, qty) {
   const u = myUser();
@@ -82,7 +86,7 @@ function pendingRow(s, i, u, kept) {
     <tr>
       <td>${i + 1}</td>
       <td class="name-cell"><div class="name-scroll"><a class="stock-link" href="${`stock.html?id=${encodeURIComponent(s.id)}`}" title="${esc(s.name)}(押すと詳細を表示)">${esc(s.name)}</a></div>${catHtml(s)}${s.creator ? `<div class="name-scroll"><small class="muted">by ${esc(s.creator)}</small></div>` : ""}</td>
-      <td>${whenText(s.listAt)}</td>
+      <td>${whenText(s.listAt)}<br><small class="lock-note">上場後 ${lockText(s)} のどこかまで売却不可</small></td>
       <td class="num"><strong>${fmt(s.reserveAvg, 1)}pt</strong></td>
       <td class="num">${fmt(s.listPriceEst)}pt</td>
       <td class="num">${s.reservedN.toLocaleString()}</td>
@@ -105,7 +109,7 @@ function estimateText(stock, qty) {
   const u = myUser();
   const held = u?.holdings.find((h) => h.stockId === stock.id)?.qty || 0;
   let t = `購入 ${fmt(buy)}pt`;
-  if (held >= qty) t += ` / 売却 ${fmt(L.sellRevenue(stock.issued, qty))}pt`;
+  if (held >= qty && !stock.sellLocked) t += ` / 売却 ${fmt(L.sellRevenue(stock.issued, qty))}pt`;
   return t;
 }
 
@@ -181,8 +185,10 @@ function render() {
       <td><div class="trade">
         <input type="number" min="1" step="1" value="${esc(kept[s.id] ?? 1)}" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>
         <button data-act="buy" data-id="${esc(s.id)}" ${me ? "" : "disabled"}>購入</button>
-        <button class="sell" data-act="sell" data-id="${esc(s.id)}" ${held[s.id] ? "" : "disabled"}>売却</button>
+        <button class="sell" data-act="sell" data-id="${esc(s.id)}" ${held[s.id] && !s.sellLocked ? "" : "disabled"}
+          ${s.sellLocked ? 'title="上場直後のため売却できません"' : ""}>${s.sellLocked ? "売却🔒" : "売却"}</button>
       </div>
+      ${s.sellLocked ? `<small class="lock-note">上場直後のため売却不可: ${lockText(s)} のどこかで解禁</small><br>` : ""}
       ${me ? `<small class="muted est" data-est="${esc(s.id)}">${estimateText(s, qty)}</small><br>
         <small class="muted">最大${max.toLocaleString()}株購入可${held[s.id] ? ` / 保有${held[s.id]}株` : ""}</small>` : ""}
       </td>

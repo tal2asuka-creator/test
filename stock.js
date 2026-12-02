@@ -80,6 +80,7 @@
         tile("前日比", pct(s.dayPct)), tile("先週比", pct(s.weekPct)), tile("1ヶ月前比", pct(s.monthPct)),
         tile("時価総額", `${fmt(s.marketCap)}pt`), tile("発行株数", `${fmt(s.issued)}株`),
         tile(first ? "上場時の株価" : "初値", `${fmt(startPrice)}pt`, `そこから ${pct((s.price - startPrice) / startPrice * 100)}`),
+        ...(s.sellLocked ? [tile("売却", '<span class="neg">🔒 売却不可</span>', `${when(s.unlockFrom)}〜${when(s.unlockTo)} のどこかで解禁`)] : []),
         tile("最高値", hi ? `${fmt(hi.p)}pt` : "—", hi ? when(hi.t) : ""),
         tile("最安値", lo ? `${fmt(lo.p)}pt` : "—", lo ? when(lo.t) : ""),
       ].join("");
@@ -88,7 +89,7 @@
         tile("予約単価(現在)", `${fmt(s.reserveAvg, 1)}pt`),
         tile("上場時の株価(予定)", `${fmt(s.listPriceEst)}pt`),
         tile("予約合計", `${fmt(s.reservedN)}株`),
-        tile("上場予定", when(s.listAt)),
+        tile("上場予定", when(s.listAt), `上場後 ${when(s.unlockFrom)}〜${when(s.unlockTo)} のどこかまで売却不可`),
       ].join("");
     }
 
