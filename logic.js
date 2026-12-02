@@ -222,7 +222,7 @@
       for (const [sid, q] of Object.entries(issued)) prices[sid] = priceOf(q);
       for (const [name, uu] of Object.entries(users)) {
         let v = 0;
-        for (const [sid, q] of Object.entries(uu.holdings)) v += q * priceOf(issued[sid] || 0);
+        for (const [sid, q] of Object.entries(uu.holdings)) if (q > 0) v += sellRevenue(issued[sid] || 0, q); // 全部売ったときの売却額
         totals[name] = uu.cash + v - INITIAL_CASH;
       }
       points.push({ time: t.time, index: i + 1, prices, totals });
@@ -343,7 +343,8 @@
       const holdings = [];
       for (const [sid, h] of Object.entries(b.holdings)) {
         if (!h || h.qty <= 0 || !(sid in priceMap)) continue;
-        const v = h.qty * priceMap[sid];
+        // 評価額 = 今その株を全部売ったときに受け取れる金額(1株売るごとに株価が1pt下がる分を含む)
+        const v = sellRevenue(stockById[sid].issued, h.qty);
         cost += h.cost; value += v;
         const st = stockById[sid];
         const ratio = st.issued > 0 ? h.qty / st.issued : 0;

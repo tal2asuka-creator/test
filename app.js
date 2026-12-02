@@ -198,7 +198,7 @@ function render() {
         ${u.holdings.map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.qty}</td><td class="num">${(h.ratio * 100).toFixed(1)}%</td>
           <td class="num">${fmt(h.cost / h.qty, 1)}pt</td><td class="num">${fmt(h.value)}</td><td class="num">${signed(h.unrealized)}</td></tr>`).join("")}
       </tbody></table>
-      <p class="note">評価額は「現在の株価 × 保有株数」です。実際にまとめて売ると、売るごとに株価が下がるため評価額より少なくなります。</p>` : '<p class="muted">保有している株はありません</p>'}`;
+      <p class="note">評価額は「今その株を全部売ったときに受け取れる金額」です(1株売るごとに株価が1pt下がる分を含みます)。</p>` : '<p class="muted">保有している株はありません</p>'}`;
   } else {
     $("#myPanel").className = "muted";
     $("#myPanel").textContent = "ログインすると表示されます";
