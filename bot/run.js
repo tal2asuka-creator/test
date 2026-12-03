@@ -4,6 +4,8 @@
 //   鍵は GitHub の Secrets「FIREBASE_SERVICE_ACCOUNT」に入れておきます(リポジトリにファイルとして置かないこと)。
 // ・サイトと同じ計算(../logic.js)を使って、株価・配当・予約などを判断します。
 // ・上場時刻を過ぎた株の上場処理(割当の確定)も、BOT が代わりに行います。
+// ・古い取引を「archive」のまとめデータに詰めます(サイトと BOT の読み取り回数を減らすため)。
+//   config.js の trading を false にすると、売買は止めてこの整理と上場処理だけを続けます。
 // ・DRY_RUN=1 で実行すると、書き込みをせずに「何をするか」だけを表示します。
 "use strict";
 const path = require("path");
@@ -43,13 +45,27 @@ function checkTradable(sd, stockId, side, now) {
 function firestoreStore(db, admin) {
   return {
     async load() {
-      const [us, ss, ts] = await Promise.all([
-        db.collection("users").get(), db.collection("stocks").get(), db.collection("trades").orderBy("time", "asc").get()]);
+      const [us, ss, ar, meta] = await Promise.all([
+        db.collection("users").get(), db.collection("stocks").get(), db.collection("archive").get(), db.doc("meta/archive").get()]);
+      const since = meta.exists ? meta.data().lastTime || 0 : 0;
+      const rs = await db.collection("trades").where("time", ">=", since).orderBy("time", "asc").get();
+      const chunks = ar.docs.map((d) => ({ ...d.data(), docId: d.id })).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      const archived = chunks.flatMap((c) => c.trades || []);
+      const recent = rs.docs.map((d) => ({ ...d.data(), id: d.id }));
+      log(`読み込み: ユーザー${us.size} / 株${ss.size} / まとめデータ${ar.size}件(取引${archived.length}) / 新しい取引${rs.size}`);
       return {
         users: us.docs.map((d) => ({ ...d.data(), name: d.id })),
         stocks: ss.docs.map((d) => ({ ...d.data(), id: d.id, name: d.id })),
-        trades: ts.docs.map((d) => d.data()),
+        trades: L.mergeTrades(archived, recent),
+        archive: { chunks, recent },
       };
+    },
+    // まとめデータの書き込み(変更したまとめデータと、まとめ済みの最後の時刻)
+    async saveArchive(changedChunks, metaData) {
+      const batch = db.batch();
+      for (const c of changedChunks) batch.set(db.collection("archive").doc(c.docId), { seq: c.seq, from: c.from, to: c.to, count: c.trades.length, trades: c.trades });
+      batch.set(db.doc("meta/archive"), metaData);
+      await batch.commit();
     },
     async createBot(bot, now, funds) {
       const ref = db.collection("users").doc(bot.name);
@@ -201,10 +217,50 @@ function decide(state, bot, me) {
   return acts.sort((a, b) => order[a.type] - order[b.type]);
 }
 
+// ---------- 取引のまとめ(アーカイブ) ----------
+// 15分以上前の取引を、まとめデータ(1件に最大 L.ARCHIVE_CHUNK 件)に詰める
+const ARCHIVE_LAG = 15 * 60e3;
+const compactTrade = (t) => {
+  const o = {};
+  for (const k of ["id", "time", "user", "uid", "stock", "side", "qty", "price", "amount", "pnl", "auto", "bot"])
+    if (t[k] !== undefined) o[k] = t[k];
+  return o;
+};
+async function archiveTrades(store, archive, { dryRun }) {
+  const chunks = archive.chunks.map((c) => ({ ...c, trades: [...(c.trades || [])] }));
+  const done = new Set(chunks.flatMap((c) => c.trades.map((t) => t.id)));
+  const cutoff = Date.now() - ARCHIVE_LAG;
+  const add = archive.recent.filter((t) => !done.has(t.id) && t.time <= cutoff).sort((a, b) => a.time - b.time);
+  if (!add.length) return;
+  const changed = new Map();
+  let last = chunks[chunks.length - 1];
+  for (const t of add) {
+    if (!last || last.trades.length >= L.ARCHIVE_CHUNK) {
+      const seq = (last ? last.seq : 0) + 1;
+      last = { seq, docId: `chunk-${String(seq).padStart(6, "0")}`, trades: [] };
+      chunks.push(last);
+    }
+    last.trades.push(compactTrade(t));
+    changed.set(last.docId, last);
+  }
+  for (const c of changed.values()) { c.from = c.trades[0].time; c.to = c.trades[c.trades.length - 1].time; }
+  const all = chunks.flatMap((c) => c.trades);
+  const meta = { lastTime: all[all.length - 1].time, chunks: chunks.length, count: all.length, updatedAt: Date.now() };
+  if (dryRun) { log(`[DRY] 取引 ${add.length}件をまとめデータに追加(合計 ${all.length}件 / ${chunks.length}件)`); return; }
+  await store.saveArchive([...changed.values()], meta);
+  log(`取引 ${add.length}件をまとめデータに追加しました(合計 ${all.length}件 / まとめデータ ${chunks.length}件)`);
+}
+
 // ---------- 1回分の実行 ----------
 async function runOnce(store, { dryRun = false } = {}) {
   let data = await store.load();
+
+  // 古い取引をまとめデータに詰める(売買を止めていても行う)
+  try { await archiveTrades(store, data.archive, { dryRun }); } catch (e) { log("まとめデータの更新に失敗:", e.message); }
+
   let state = L.buildState(data.users, data.stocks, data.trades, Date.now());
+  const trading = CONFIG.trading !== false;
+  if (!trading) log("売買は停止中です(config.js の trading が false)。上場処理と取引の整理のみ行います");
 
   // 市場規模(人間のユーザー全員の総資産 or 所持金の合計)と、各 BOT の目標資金
   const ml = CONFIG.marketLink || {};
@@ -221,16 +277,17 @@ async function runOnce(store, { dryRun = false } = {}) {
   if (ml.enabled) log(`市場規模: ${Math.round(market).toLocaleString()}pt(人間 ${humans.length}人の${basisLabel}の合計)`);
 
   // BOT がまだいなければ作る
-  for (const bot of CONFIG.bots) {
+  let changed = false;
+  if (trading) for (const bot of CONFIG.bots) {
     if (data.users.some((u) => u.uid === bot.id)) continue;
     if (data.users.some((u) => u.name === bot.name)) { log(`名前「${bot.name}」は使用中のため BOT を作れません`); continue; }
     const funds = targetOf(bot);
     if (dryRun) { log(`[DRY] BOT「${bot.name}」を作成(資金 ${funds.toLocaleString()}pt)`); continue; }
-    if (await store.createBot(bot, Date.now(), funds)) log(`BOT「${bot.name}」を作成(資金 ${funds.toLocaleString()}pt)`);
+    if (await store.createBot(bot, Date.now(), funds)) { changed = true; log(`BOT「${bot.name}」を作成(資金 ${funds.toLocaleString()}pt)`); }
   }
 
   // 市場規模に合わせて BOT の資金を調整
-  if (ml.enabled) for (const bot of CONFIG.bots) {
+  if (trading && ml.enabled) for (const bot of CONFIG.bots) {
     const me = state.users.find((u) => u.uid === bot.id);
     if (!me) continue;
     const target = targetOf(bot), gap = target - me.assets;
@@ -245,11 +302,15 @@ async function runOnce(store, { dryRun = false } = {}) {
   // 上場時刻を過ぎた株の上場処理
   for (const s of state.stocks.filter((x) => x.needsFreeze)) {
     if (dryRun) { log(`[DRY] 「${s.id}」を上場処理`); continue; }
-    try { await store.freeze(s.id, s.freezeAlloc); log(`「${s.id}」を上場処理しました`); } catch (e) { log(`上場処理に失敗: ${s.id}`, e.message); }
+    try { await store.freeze(s.id, s.freezeAlloc); changed = true; log(`「${s.id}」を上場処理しました`); } catch (e) { log(`上場処理に失敗: ${s.id}`, e.message); }
   }
+  if (!trading) return;
 
-  data = await store.load();
-  state = L.buildState(data.users, data.stocks, data.trades, Date.now());
+  // BOT の作成・上場処理をしたときだけ読み直す(読み取り回数を節約)
+  if (changed) {
+    data = await store.load();
+    state = L.buildState(data.users, data.stocks, data.trades, Date.now());
+  }
 
   for (const bot of CONFIG.bots) {
     const me = state.users.find((u) => u.uid === bot.id);

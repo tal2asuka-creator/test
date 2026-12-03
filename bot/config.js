@@ -7,6 +7,9 @@
 // BOT にボーナスは配られません(配当は受け取ります)。
 // actChance: 1回の実行(30分ごと)で行動する確率
 module.exports = {
+  // false にすると BOT の売買・予約・資金調整を止める(上場処理と取引の整理=読み取り回数の節約 は続ける)
+  trading: true,
+
   bots: [
     // 値上がりしている株を買い、下がり始めたら・十分もうかったら売る
     { id: "bot-momentum",   name: "BOT・順張り",   share: 0.05, strategy: "momentum",   funds: 200000,  actChance: 0.5 },
