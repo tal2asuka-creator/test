@@ -74,6 +74,8 @@ Firebase コンソールの Firestore で `users` `stocks` `trades` コレクシ
 - `index.html` … 画面
 - `mypage.html`, `mypage.js` … マイページ(自分の収支・順位・保有株・予約・収支グラフ・取引履歴・ボーナス履歴)
 - `stock.html`, `stock.js` … 株の詳細ページ(株の一覧で株名を押すと開く。指標・株価グラフ・出来高・取引履歴・自分の保有)
+- `bot/run.js`, `bot/config.js`, `bot/package.json` … BOT のプログラムと設定(GitHub Actions で実行)
+- `.github/workflows/bot.yml` … BOT を30分ごとに実行する設定
 - `ranking.html`, `ranking.js` … ランキングページ(右上の「ランキング」から開く)
 - `rules.html` … ルール説明ページ(右上の「ルール説明」から開く。文章はこのファイルを直接編集)
 - `style.css` … デザイン
@@ -83,3 +85,32 @@ Firebase コンソールの Firestore で `users` `stocks` `trades` コレクシ
 - `history-chart.js` … 値動きグラフ(Chart.js を使用)
 - `firebase-config.js` … Firebase の接続設定(要編集)
 - `firestore.rules` … Firestore のセキュリティルール(Firebase コンソールに貼り付ける)
+
+## BOT(自動売買ユーザー)
+
+GitHub Actions が30分ごとに `bot/run.js` を実行し、BOT が Firestore に直接売買を書き込みます(誰もサイトを開いていなくても動きます)。上場時刻を過ぎた株の上場処理も BOT が行います。
+
+- 設定は `bot/config.js`(BOT の名前・作戦・資金 `funds`・行動確率、大口イベントの確率 `whaleChance` など)
+- BOT にはボーナスなし(配当は受け取る)。ランキング対象外。ユーザーデータに `bot: true` が付きます
+- 作戦: 順張り / 逆張り / 配当 / IPO / きまぐれ / 大口(まれに急騰・急落イベント)
+
+### BOT を動かすための設定(最初に1回)
+
+1. **Firebase のサービスアカウント鍵を作る**
+   Firebase コンソール → 歯車(プロジェクトの設定)→「サービス アカウント」タブ →「新しい秘密鍵の生成」→ JSON ファイルがダウンロードされる
+   ※ この鍵はデータベースを自由に書き換えられる「合鍵」です。**リポジトリにアップロードしたり、人に渡したりしないでください**
+2. **GitHub に鍵を登録する**
+   リポジトリの Settings → Secrets and variables → Actions →「New repository secret」
+   - Name: `FIREBASE_SERVICE_ACCOUNT`
+   - Secret: ダウンロードした JSON ファイルをメモ帳で開き、**中身をすべて**コピーして貼り付け →「Add secret」
+   登録できたら、パソコンの JSON ファイルは削除して構いません(再発行できます)
+3. **ファイルをアップロードする**
+   `bot` フォルダ(`run.js`, `config.js`, `package.json`)と、`.github/workflows/bot.yml` をリポジトリに追加
+4. **動作確認**
+   リポジトリの「Actions」タブ →「Market bots」→「Run workflow」で手動実行。`dry_run` を `true` にすると、書き込まずに「何をするか」だけをログに表示します
+   問題なければ `false` で実行すると BOT が作られ、売買を始めます。以後は30分ごとに自動で動きます
+
+注意:
+- 公開リポジトリで60日間まったく更新がないと、GitHub が定期実行を自動で止めます(Actions タブから再開できます)
+- GitHub が混雑していると、実行が数分〜数十分遅れることがあります
+- デモモード(Firebase 未設定)では BOT は動きません

@@ -91,6 +91,7 @@
   }
   // まだ反映していないボーナスを所持金に加える
   function applyBonus(u, now) {
+    if (u.bot) return { cash: u.cash ?? INITIAL_CASH, bonusUntil: now }; // BOT にはボーナスなし
     const from = u.bonusUntil ?? u.createdAt ?? now;
     return { cash: (u.cash ?? INITIAL_CASH) + bonusSumBetween(from, now), bonusUntil: Math.max(from, now) };
   }
@@ -478,11 +479,11 @@
       holdings.sort((a, b) => b.value - a.value);
       const cash = b.cash;                // 使える所持金(予約の前払い分を除く)
       const reservedPaid = b.reservations.reduce((x, r) => x + r.paid, 0);
-      const bonusTotal = bonusSumBetween(u.createdAt ?? now, now);
+      const bonusTotal = u.bot ? 0 : bonusSumBetween(u.createdAt ?? now, now);
       const startBonus = u.startBonus || 0;        // 登録時の上乗せ分
       const principal = INITIAL_CASH + startBonus + bonusTotal; // 元手 = 初期資金 + 登録後に受け取ったボーナス
       const assets = cash + value + reservedPaid; // 予約の前払い分は資産として数える
-      return { name: u.name, uid: u.uid, key: u.uid || u.name, createdAt: u.createdAt, cash, startBonus,
+      return { name: u.name, uid: u.uid, key: u.uid || u.name, bot: !!u.bot, createdAt: u.createdAt, cash, startBonus,
                reservations: b.reservations, reservedPaid, openPaid: b.openPaid, unsettled: b.unsettled,
                dividends: b.divEvents, dividendTotal: b.divEvents.reduce((x, d) => x + d.amount, 0),
                divPending: b.divPending.map((d) => ({ time: d.time, amount: d.amount })),
@@ -602,7 +603,7 @@
   }
   // ある時点の元手(初期資金 + それまでに受け取ったボーナス)
   function principalAt(u, t) {
-    return INITIAL_CASH + (u.startBonus || 0) + bonusSumBetween(u.createdAt ?? t, t);
+    return INITIAL_CASH + (u.startBonus || 0) + (u.bot ? 0 : bonusSumBetween(u.createdAt ?? t, t));
   }
   // ある時点の収支(取引履歴から)
   function totalAt(history, key, t) {
@@ -616,7 +617,7 @@
   //   今週/今月: 基準額 = 期間開始時点の総資産(期間中に登録した人は初期資金)
   function ranking(state, period) {
     const now = state.now, start = periodStart(period, now);
-    const rows = state.users.map((u) => {
+    const rows = state.users.filter((u) => !u.bot).map((u) => { // BOT はランキング対象外
       let pnl, base;
       if (start == null) { pnl = u.total; base = u.principal; }
       else if ((u.createdAt ?? 0) >= start) { pnl = u.total; base = INITIAL_CASH + (u.startBonus || 0); }
