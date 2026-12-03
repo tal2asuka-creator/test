@@ -234,8 +234,15 @@ module.exports = { runOnce, decide, settleDoc, applyDividends, checkTradable };
 if (require.main === module) {
   (async () => {
     const admin = require("firebase-admin");
-    if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("FIREBASE_SERVICE_ACCOUNT が設定されていません(GitHub の Secrets を確認)");
-    admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+    const raw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+    if (!raw) throw new Error("【設定エラー】GitHub の Secrets に FIREBASE_SERVICE_ACCOUNT が登録されていません(名前の綴り・大文字も確認してください)");
+    let cred;
+    try { cred = JSON.parse(raw); }
+    catch { throw new Error(`【設定エラー】FIREBASE_SERVICE_ACCOUNT の中身が正しい JSON ではありません(${raw.length}文字、先頭「${raw.slice(0, 1)}」末尾「${raw.slice(-1)}」)。ダウンロードした JSON ファイルの中身を「{」から「}」まですべて貼り付け直してください`); }
+    if (!cred.private_key || !cred.client_email || !cred.project_id)
+      throw new Error("【設定エラー】FIREBASE_SERVICE_ACCOUNT がサービスアカウントの鍵ではないようです(private_key / client_email / project_id が見つかりません)。Firebase の「新しい秘密鍵の生成」でダウンロードした JSON を貼り付けてください");
+    log(`Firebase プロジェクト「${cred.project_id}」に接続します`);
+    admin.initializeApp({ credential: admin.credential.cert(cred) });
     await runOnce(firestoreStore(admin.firestore(), admin), { dryRun: !!process.env.DRY_RUN });
     log("完了");
   })().catch((e) => { console.error(e); process.exit(1); });
