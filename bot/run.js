@@ -1,0 +1,242 @@
+// 界隈市場 BOT(GitHub Actions から30分ごとに実行)
+//
+// ・Firebase の管理用の鍵(サービスアカウント)で Firestore に直接書き込みます。
+//   鍵は GitHub の Secrets「FIREBASE_SERVICE_ACCOUNT」に入れておきます(リポジトリにファイルとして置かないこと)。
+// ・サイトと同じ計算(../logic.js)を使って、株価・配当・予約などを判断します。
+// ・上場時刻を過ぎた株の上場処理(割当の確定)も、BOT が代わりに行います。
+// ・DRY_RUN=1 で実行すると、書き込みをせずに「何をするか」だけを表示します。
+"use strict";
+const path = require("path");
+global.window = global;
+require(path.join(__dirname, "..", "logic.js"));
+const L = global.KabuLogic;
+const CONFIG = require("./config.js");
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+// ---------- サイトの backend.js と同じ処理(本人データへの反映) ----------
+function settleDoc(ud, ctx) {
+  const holdings = { ...(ud.holdings || {}) }, settled = { ...(ud.settled || {}) };
+  let cash = ud.cash ?? L.INITIAL_CASH;
+  for (const x of (ctx && ctx.unsettled) || []) {
+    if (settled[x.stockId]) continue;
+    const h = holdings[x.stockId] || { qty: 0, cost: 0 };
+    holdings[x.stockId] = { qty: h.qty + x.qty, cost: h.cost + x.paid };
+    cash -= x.paid; settled[x.stockId] = true;
+  }
+  return { ...ud, holdings, settled, cash };
+}
+function applyDividends(ud, ctx) {
+  let cash = ud.cash ?? L.INITIAL_CASH, until = ud.divUntil ?? 0;
+  for (const d of (ctx && ctx.divPending) || []) if (d.time > (ud.divUntil ?? 0)) { cash += d.amount; until = Math.max(until, d.time); }
+  return { ...ud, cash, divUntil: until };
+}
+function checkTradable(sd, stockId, side, now) {
+  if (sd.listAt != null && now < sd.listAt) throw new Error("上場前");
+  if (sd.listAt != null && !sd.final) throw new Error("上場処理前");
+  if (side === "sell" && L.isSellLocked({ ...sd, id: stockId }, now)) throw new Error("売却解禁前");
+}
+
+// ---------- Firestore への読み書き ----------
+function firestoreStore(db, admin) {
+  return {
+    async load() {
+      const [us, ss, ts] = await Promise.all([
+        db.collection("users").get(), db.collection("stocks").get(), db.collection("trades").orderBy("time", "asc").get()]);
+      return {
+        users: us.docs.map((d) => ({ ...d.data(), name: d.id })),
+        stocks: ss.docs.map((d) => ({ ...d.data(), id: d.id, name: d.id })),
+        trades: ts.docs.map((d) => d.data()),
+      };
+    },
+    async createBot(bot, now) {
+      const ref = db.collection("users").doc(bot.name);
+      return db.runTransaction(async (t) => {
+        const s = await t.get(ref);
+        if (s.exists) return false;
+        t.set(ref, { uid: bot.id, bot: true, strategy: bot.strategy, authName: bot.name, createdAt: now,
+                     cash: bot.funds, startBonus: bot.funds - L.INITIAL_CASH, realized: 0, holdings: {} });
+        return true;
+      });
+    },
+    async freeze(stockId, alloc) {
+      const ref = db.collection("stocks").doc(stockId);
+      return db.runTransaction(async (t) => {
+        const s = await t.get(ref);
+        if (!s.exists) return;
+        const sd = s.data();
+        if (sd.final || sd.listAt == null || Date.now() < sd.listAt) return;
+        const final = {};
+        let N = 0;
+        for (const [k, x] of Object.entries(alloc || {})) if (x.qty > 0) {
+          final[k] = { qty: x.qty, paid: x.paid, name: sd.reservations?.[k]?.name || k }; N += x.qty;
+        }
+        t.update(ref, { final, issued: N });
+      });
+    },
+    async trade(bot, stockId, side, qty, ctx) {
+      const sref = db.collection("stocks").doc(stockId), uref = db.collection("users").doc(bot.name);
+      return db.runTransaction(async (t) => {
+        const [s, u] = await Promise.all([t.get(sref), t.get(uref)]);
+        if (!s.exists || !u.exists) throw new Error("株またはBOTが見つかりません");
+        const now = Date.now(), sd = s.data();
+        checkTradable(sd, stockId, side, now);
+        const ud = applyDividends(settleDoc(u.data(), ctx), ctx);
+        const D = ctx.openPaid || 0; // 予約の前払い分は使えない
+        const r = L.calcTrade(sd, { ...ud, cash: ud.cash - D }, stockId, side, qty);
+        t.update(sref, { issued: r.issued });
+        t.update(uref, { holdings: { ...ud.holdings, [stockId]: r.holding }, settled: ud.settled, divUntil: ud.divUntil,
+                         cash: r.cash + D, realized: r.realized });
+        t.set(db.collection("trades").doc(), { time: now, user: bot.name, uid: bot.id, stock: stockId, side, qty,
+                                               price: r.price, amount: r.amount, pnl: r.pnl, bot: true });
+        return r;
+      });
+    },
+    async reserve(bot, stockId, qty) {
+      const ref = db.collection("stocks").doc(stockId);
+      return db.runTransaction(async (t) => {
+        const s = await t.get(ref);
+        if (!s.exists) return;
+        const sd = s.data();
+        if (sd.listAt == null || Date.now() >= sd.listAt) return;
+        t.update(ref, { [`reservations.${bot.id}`]: qty > 0 ? { qty, name: bot.name, at: Date.now() } : admin.firestore.FieldValue.delete() });
+      });
+    },
+  };
+}
+
+// ---------- BOT の判断 ----------
+// 戻り値: [{ type: "buy"|"sell"|"reserve", stockId, qty, why }]
+function decide(state, bot, me) {
+  const acts = [];
+  const tradable = state.stocks.filter((s) => s.listed && !s.needsFreeze);
+  const sellable = (sid) => { const s = tradable.find((x) => x.id === sid); return s && !s.sellLocked ? s : null; };
+  const buyQty = (s, budget) => L.maxBuyable(s.issued, Math.min(budget, me.cash));
+  const share = (k) => me.cash * rand(...CONFIG.buyShare[k]);
+  const holdings = me.holdings.filter((h) => h.qty > 0);
+  const tp = CONFIG.takeProfit;
+
+  const buy = (s, budget, why) => { if (s) { const q = buyQty(s, budget); if (q >= 1) acts.push({ type: "buy", stockId: s.id, qty: q, why }); } };
+  const sell = (h, ratio, why) => {
+    if (!sellable(h.stockId)) return;
+    const q = Math.max(1, Math.floor(h.qty * ratio));
+    acts.push({ type: "sell", stockId: h.stockId, qty: Math.min(q, h.qty), why });
+  };
+  const ratio = (h) => (h.cost > 0 ? h.unrealized / h.cost : 0);
+
+  switch (bot.strategy) {
+    case "momentum": {
+      for (const h of holdings) {
+        const s = sellable(h.stockId);
+        if (s && (s.dayPct < -2 || ratio(h) > tp.momentum)) sell(h, rand(0.5, 1), s.dayPct < -2 ? "下落に転じたので売り" : "利益確定");
+      }
+      const up = tradable.filter((s) => s.dayPct > 0.5).sort((a, b) => b.dayPct - a.dayPct).slice(0, 3);
+      if (up.length) buy(pick(up), share("momentum"), "上昇中の株を買い");
+      break;
+    }
+    case "contrarian": {
+      for (const h of holdings) if (ratio(h) > tp.contrarian) sell(h, 1, "反発したので売り");
+      const down = tradable.filter((s) => s.weekPct < -3).sort((a, b) => a.weekPct - b.weekPct).slice(0, 3);
+      if (down.length) buy(pick(down), share("contrarian"), "下がった株を拾う");
+      break;
+    }
+    case "dividend": {
+      if (me.cash > bot.funds * 0.2) {
+        const best = [...tradable].sort((a, b) => b.divYield - a.divYield || b.marketCap - a.marketCap).slice(0, 3);
+        if (best.length) buy(pick(best), share("dividend"), "配当狙いで買い");
+      }
+      break;
+    }
+    case "ipo": {
+      for (const h of holdings) if (ratio(h) > tp.ipo) sell(h, 1, "上場益を確定");
+      const reserved = new Set(me.reservations.map((r) => r.stockId));
+      const pending = state.stocks.filter((s) => !s.listed && !reserved.has(s.id) && s.listAt - state.now > 3600e3);
+      if (pending.length) {
+        const s = pick(pending), budget = share("ipo");
+        // 前払いが予算に収まる最大の株数を探す
+        const max = L.maxReservable(state, s.id, me.key);
+        let lo = 0, hi = max;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (L.simulateReserve(state, s.id, me.key, mid).mine.paid <= budget) lo = mid; else hi = mid - 1;
+        }
+        if (lo >= 1) acts.push({ type: "reserve", stockId: s.id, qty: lo, why: "上場予定の株を予約" });
+      }
+      break;
+    }
+    case "noise": {
+      if (Math.random() < 0.5 && tradable.length) buy(pick(tradable), share("noise"), "きまぐれ買い");
+      else if (holdings.length) sell(pick(holdings), rand(0.1, 0.5), "きまぐれ売り");
+      break;
+    }
+    case "whale": {
+      if (Math.random() >= CONFIG.whaleChance) break; // 大口イベントはまれ
+      const dumpable = holdings.filter((h) => sellable(h.stockId));
+      if (dumpable.length && Math.random() < 0.5) {
+        const h = dumpable.sort((a, b) => b.value - a.value)[0];
+        sell(h, 1, "【大口イベント】一斉売却(急落)");
+      } else if (tradable.length) {
+        buy(pick(tradable), me.cash * rand(...CONFIG.whaleBuyShare), "【大口イベント】大量購入(急騰)");
+      }
+      break;
+    }
+  }
+  // 売り → 買い → 予約 の順に実行
+  const order = { sell: 0, buy: 1, reserve: 2 };
+  return acts.sort((a, b) => order[a.type] - order[b.type]);
+}
+
+// ---------- 1回分の実行 ----------
+async function runOnce(store, { dryRun = false } = {}) {
+  let data = await store.load();
+  let state = L.buildState(data.users, data.stocks, data.trades, Date.now());
+
+  // BOT がまだいなければ作る
+  for (const bot of CONFIG.bots) {
+    if (data.users.some((u) => u.uid === bot.id)) continue;
+    if (data.users.some((u) => u.name === bot.name)) { log(`名前「${bot.name}」は使用中のため BOT を作れません`); continue; }
+    if (dryRun) { log(`[DRY] BOT「${bot.name}」を作成(資金 ${bot.funds}pt)`); continue; }
+    if (await store.createBot(bot, Date.now())) log(`BOT「${bot.name}」を作成(資金 ${bot.funds}pt)`);
+  }
+
+  // 上場時刻を過ぎた株の上場処理
+  for (const s of state.stocks.filter((x) => x.needsFreeze)) {
+    if (dryRun) { log(`[DRY] 「${s.id}」を上場処理`); continue; }
+    try { await store.freeze(s.id, s.freezeAlloc); log(`「${s.id}」を上場処理しました`); } catch (e) { log(`上場処理に失敗: ${s.id}`, e.message); }
+  }
+
+  data = await store.load();
+  state = L.buildState(data.users, data.stocks, data.trades, Date.now());
+
+  for (const bot of CONFIG.bots) {
+    const me = state.users.find((u) => u.uid === bot.id);
+    if (!me) continue;
+    if (bot.strategy !== "whale" && Math.random() >= bot.actChance) continue;
+    const acts = decide(state, bot, me);
+    const ctx = { openPaid: me.openPaid, unsettled: me.unsettled, divPending: me.divPending };
+    for (const a of acts) {
+      const label = `${bot.name}: ${a.why} → ${a.type === "buy" ? "購入" : a.type === "sell" ? "売却" : "予約"} 「${a.stockId}」 ${a.qty}株`;
+      if (dryRun) { log("[DRY]", label); continue; }
+      try {
+        if (a.type === "reserve") await store.reserve(bot, a.stockId, a.qty);
+        else await store.trade(bot, a.stockId, a.type, a.qty, ctx);
+        log(label);
+      } catch (e) { log(`${label} … 失敗: ${e.message}`); }
+    }
+  }
+}
+
+module.exports = { runOnce, decide, settleDoc, applyDividends, checkTradable };
+
+// GitHub Actions から実行されたとき
+if (require.main === module) {
+  (async () => {
+    const admin = require("firebase-admin");
+    if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("FIREBASE_SERVICE_ACCOUNT が設定されていません(GitHub の Secrets を確認)");
+    admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+    await runOnce(firestoreStore(admin.firestore(), admin), { dryRun: !!process.env.DRY_RUN });
+    log("完了");
+  })().catch((e) => { console.error(e); process.exit(1); });
+}

@@ -1,0 +1,8 @@
+{
+  "name": "kaiwai-market-bot",
+  "private": true,
+  "description": "界隈市場の BOT(GitHub Actions から定期実行)",
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  }
+}
