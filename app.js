@@ -20,7 +20,7 @@ const drawChart = (force) => state && window.renderHistoryChart && window.render
 const pageOpenedAt = Date.now();
 let bonusSeen = 0, divSeen = 0;
 function onState(s, err) {
-  if (err) { toast("データベースに接続できません: " + err.message); return; }
+  if (err) { toast(err.quota ? err.message : "データベースに接続できません: " + err.message); return; }
   state = s; render(); drawChart(); maybeRunTsumitate(); maybeListing();
   // ページを開いている間にボーナスが支給されたらお知らせ
   const ev = L.bonusEventsBetween(pageOpenedAt, s.now);

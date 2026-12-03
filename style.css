@@ -156,3 +156,4 @@ a.stock-link:hover { color: #2b5cd6; text-decoration: underline; }
 #stockSearch { font-size: 13px; padding: 4px 8px; width: 240px; }
 #searchCount { font-size: 12px; }
 .lock-note { color: #b45309; font-size: 11px; }
+.quota-banner { background: #b91c1c; color: #fff; padding: 12px 24px; font-size: 15px; font-weight: 600; line-height: 1.6; }

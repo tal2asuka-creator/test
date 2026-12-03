@@ -63,6 +63,37 @@
     return { createdAt: now, cash: L.INITIAL_CASH + startBonus, startBonus, realized: 0, holdings: {}, ...extra };
   };
 
+  // ---------- 無料枠の上限(Firestore の割り当て超過) ----------
+  // 上限に達すると Firestore は "resource-exhausted" を返す。無料枠は太平洋時間の0時にリセット
+  // (日本時間では冬は17時、米国の夏時間中は16時)
+  const isQuotaError = (e) => !!e && (e.code === "resource-exhausted" || e.code === "firestore/resource-exhausted"
+    || /quota|resource[-_ ]exhausted/i.test(String(e.message || "")));
+  function quotaResetTime(now = Date.now()) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour12: false,
+      hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+    const sec = ((+p.hour % 24) * 3600) + (+p.minute * 60) + (+p.second);
+    return now + (86400 - sec) * 1000;
+  }
+  function quotaMessage() {
+    const t = new Date(quotaResetTime()), left = t - Date.now();
+    const hm = `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`;
+    const h = Math.floor(left / 3600e3), m = Math.floor(left % 3600e3 / 60e3);
+    return `無料枠の上限に達したため、現在は取引やデータの読み込みができません。${hm}ごろ(あと約${h > 0 ? `${h}時間` : ""}${m}分)に回復しますので、それまでお待ちください。`;
+  }
+  function quotaError() { const e = new Error(quotaMessage()); e.quota = true; return e; }
+  // 画面上部に赤い帯でお知らせ(どのページでも)
+  function showQuotaBanner() {
+    let el = document.getElementById("quotaBanner");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "quotaBanner"; el.className = "quota-banner"; el.setAttribute("role", "alert");
+      const header = document.querySelector("header");
+      header ? header.insertAdjacentElement("afterend", el) : document.body.prepend(el);
+      setInterval(() => { el.textContent = "⚠ " + quotaMessage(); }, 60000);
+    }
+    el.textContent = "⚠ " + quotaMessage();
+  }
+
   // ---------- Firebase ----------
   function createFirebaseBackend(config) {
     firebase.initializeApp(config);
@@ -118,7 +149,7 @@
       });
     }
 
-    return {
+    const api = {
       mode: "firebase",
       // opts.partial = true のとき、取引履歴が届く前でもユーザー・株がそろった時点で一度表示する
       subscribe(cb, opts = {}) {
@@ -127,7 +158,11 @@
           if (ready.users && ready.stocks && ready.trades && ready.archive) cb(L.buildState(users, stocks, trades));
           else if (opts.partial && ready.users && ready.stocks) cb(L.buildState(users, stocks, []), null, true);
         };
-        const onErr = (e) => { console.error(e); cb(null, e); };
+        const onErr = (e) => {
+          console.error(e);
+          if (isQuotaError(e)) { showQuotaBanner(); cb(null, quotaError()); return; }
+          cb(null, e);
+        };
         db.collection("users").onSnapshot((s) => {
           users = s.docs.map((d) => ({ ...d.data(), name: d.id })); ready.users = true; emit();
         }, onErr);
@@ -373,6 +408,18 @@
         });
       },
     };
+    // すべての操作で、無料枠の上限エラーを分かりやすいお知らせに置き換える
+    for (const [k, fn] of Object.entries(api)) {
+      if (typeof fn !== "function" || k === "subscribe" || k === "onSession") continue;
+      api[k] = async function (...args) {
+        try { return await fn.apply(api, args); }
+        catch (e) {
+          if (isQuotaError(e)) { showQuotaBanner(); throw quotaError(); }
+          throw e;
+        }
+      };
+    }
+    return api;
   }
 
   // ---------- デモモード (このブラウザ内のみ) ----------
