@@ -74,7 +74,8 @@
     db.enablePersistence({ synchronizeTabs: true }).catch((e) => console.warn("オフライン保存は使用できません", e.code));
     const auth = firebase.auth();
     let users = [], stocks = [], trades = [];
-    const ready = { users: false, stocks: false, trades: false };
+    let archived = [], recent = [];
+    const ready = { users: false, stocks: false, trades: false, archive: false };
     let sessionCb = () => {}, current = null;
 
     // 登録時の名前 → ログイン用の内部メールアドレス(ユーザーには見えない)
@@ -123,7 +124,7 @@
       subscribe(cb, opts = {}) {
         const emit = () => {
           resolveSession();
-          if (ready.users && ready.stocks && ready.trades) cb(L.buildState(users, stocks, trades));
+          if (ready.users && ready.stocks && ready.trades && ready.archive) cb(L.buildState(users, stocks, trades));
           else if (opts.partial && ready.users && ready.stocks) cb(L.buildState(users, stocks, []), null, true);
         };
         const onErr = (e) => { console.error(e); cb(null, e); };
@@ -133,9 +134,19 @@
         db.collection("stocks").onSnapshot((s) => {
           stocks = s.docs.map((d) => ({ ...d.data(), id: d.id, name: d.id })); ready.stocks = true; emit();
         }, onErr);
-        db.collection("trades").orderBy("time", "asc").onSnapshot((s) => {
-          trades = s.docs.map((d) => d.data()); ready.trades = true; emit();
+        // 取引: 古い取引は archive のまとめデータ(数件)から、新しい取引だけを trades から読む
+        //       (全取引を1件ずつ読むと、取引が増えるほど読み取り回数が増えてしまうため)
+        const rebuild = () => { trades = L.mergeTrades(archived, recent); };
+        db.collection("archive").onSnapshot((s) => {
+          archived = s.docs.map((d) => d.data()).sort((a, b) => (a.seq || 0) - (b.seq || 0)).flatMap((c) => c.trades || []);
+          ready.archive = true; rebuild(); emit();
         }, onErr);
+        db.doc("meta/archive").get().then((m) => {
+          const since = m.exists ? m.data().lastTime || 0 : 0; // まとめ済みの最後の時刻(まだなければ全件)
+          db.collection("trades").where("time", ">=", since).orderBy("time", "asc").onSnapshot((s) => {
+            recent = s.docs.map((d) => ({ ...d.data(), id: d.id })); ready.trades = true; rebuild(); emit();
+          }, onErr);
+        }).catch(onErr);
         setInterval(emit, 30000); // ボーナス支給や前日比など、時間経過による変化を反映
       },
       onSession(cb) { sessionCb = cb; cb(current); },
@@ -332,6 +343,14 @@
 
       // ctx: 画面の集計による本人の情報 { openPaid: 予約の前払い額, unsettled: 未反映の上場割当 }
       async trade(stockId, side, qty, ctx) {
+        try { return await this._trade(stockId, side, qty, ctx); }
+        catch (e) {
+          if (e && e.code === "permission-denied")
+            throw new Error("取引が拒否されました。パソコン・スマホの時計が大きくずれていないか確認してください");
+          throw e;
+        }
+      },
+      async _trade(stockId, side, qty, ctx) {
         if (!current || !auth.currentUser) throw new Error("売買するにはログインしてください");
         const user = current;
         const userRef = db.collection("users").doc(user);

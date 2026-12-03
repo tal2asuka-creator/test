@@ -68,7 +68,19 @@ service cloud.firestore {
     // 取引履歴: 誰でも閲覧可。追加はログイン中の本人名義のみ。変更・削除は不可
     match /trades/{id} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      // 取引の時刻はサーバー時刻の前後5分以内(時計のずれた端末の取引が、まとめ済みの範囲に紛れ込まないように)
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.time is number
+        && request.resource.data.time > request.time.toMillis() - 300000
+        && request.resource.data.time < request.time.toMillis() + 300000;
+    }
+
+    // 取引のまとめデータ(BOT が管理者権限で書き込む)。誰でも読める・書けない
+    match /archive/{id} {
+      allow read: if true;
+    }
+    match /meta/{id} {
+      allow read: if true;
     }
   }
 }

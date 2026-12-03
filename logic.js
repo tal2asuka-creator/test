@@ -632,6 +632,19 @@
     return { start, rows };
   }
 
+  // ---------- 取引のアーカイブ ----------
+  // 古い取引は BOT が「archive」コレクションのまとめデータ(1件に最大 ARCHIVE_CHUNK 件)に詰める。
+  // 画面と BOT は、まとめデータ + それ以降の新しい取引 だけを読み、ここで1つの取引一覧に戻す。
+  const ARCHIVE_CHUNK = 1500;
+  function mergeTrades(archived, recent) {
+    const seen = new Set(), out = [];
+    for (const t of [...archived, ...recent]) {
+      if (t.id) { if (seen.has(t.id)) continue; seen.add(t.id); }
+      out.push(t);
+    }
+    return out.sort((a, b) => a.time - b.time);
+  }
+
   // パスワード等のハッシュ(SHA-256, 16進)
   async function sha256(text) {
     if (window.crypto?.subtle) {
@@ -641,7 +654,7 @@
     throw new Error("このブラウザでは暗号化機能が使えません(https で開いてください)");
   }
 
-  window.KabuLogic = { SELL_LOCK, sellUnlockAt, isSellLocked, MAX_CATEGORY, cleanCategory, DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
+  window.KabuLogic = { ARCHIVE_CHUNK, mergeTrades, SELL_LOCK, sellUnlockAt, isSellLocked, MAX_CATEGORY, cleanCategory, DIVIDEND, baseDividendRate, avgSellPrice, dividendTimesBetween, nextDividendTime, computeDividends, LISTING_DELAY, isListed, allocateReservations, simulateReserve, maxReservable, periodStart, ranking, METRICS, ORDERS, MAX_PLANS, planText, validatePlan, selectStocks, planTargets,
                        pendingTsumitate, execTsumitate, BONUS_AMOUNT, catchUpBonus, bonusTimesBetween, bonusEventsBetween, activeCampaign, nextBonusDay, applyBonus, INITIAL_CASH, BASE_PRICE, PRICE_STEP, MAX_QTY, MAX_NAME, MIN_PASSWORD,
                        cleanName, priceOf, buyCost, sellRevenue, maxBuyable, calcTrade,
                        buildHistory, buildState, sha256 };
