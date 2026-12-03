@@ -51,14 +51,27 @@ function firestoreStore(db, admin) {
         trades: ts.docs.map((d) => d.data()),
       };
     },
-    async createBot(bot, now) {
+    async createBot(bot, now, funds) {
       const ref = db.collection("users").doc(bot.name);
       return db.runTransaction(async (t) => {
         const s = await t.get(ref);
         if (s.exists) return false;
         t.set(ref, { uid: bot.id, bot: true, strategy: bot.strategy, authName: bot.name, createdAt: now,
-                     cash: bot.funds, startBonus: bot.funds - L.INITIAL_CASH, realized: 0, holdings: {} });
+                     cash: funds, startBonus: funds - L.INITIAL_CASH, realized: 0, holdings: {} });
         return true;
+      });
+    },
+    // 所持金の補充(+)/回収(-)。元手(startBonus)も同じだけ動かす。所持金は0未満にしない
+    async adjustCash(bot, delta) {
+      const ref = db.collection("users").doc(bot.name);
+      return db.runTransaction(async (t) => {
+        const s = await t.get(ref);
+        if (!s.exists) return 0;
+        const ud = s.data(), cash = ud.cash ?? 0;
+        const d = Math.round(Math.max(delta, -cash));
+        if (!d) return 0;
+        t.update(ref, { cash: cash + d, startBonus: (ud.startBonus || 0) + d });
+        return d;
       });
     },
     async freeze(stockId, alloc) {
@@ -143,7 +156,7 @@ function decide(state, bot, me) {
       break;
     }
     case "dividend": {
-      if (me.cash > bot.funds * 0.2) {
+      if (me.cash > me.assets * 0.2) {
         const best = [...tradable].sort((a, b) => b.divYield - a.divYield || b.marketCap - a.marketCap).slice(0, 3);
         if (best.length) buy(pick(best), share("dividend"), "配当狙いで買い");
       }
@@ -193,12 +206,40 @@ async function runOnce(store, { dryRun = false } = {}) {
   let data = await store.load();
   let state = L.buildState(data.users, data.stocks, data.trades, Date.now());
 
+  // 市場規模(人間のユーザー全員の総資産 or 所持金の合計)と、各 BOT の目標資金
+  const ml = CONFIG.marketLink || {};
+  const humans = state.users.filter((u) => !u.bot);
+  const basisLabel = { principal: "元手", cash: "所持金", assets: "総資産" }[ml.basis] || "元手";
+  const market = humans.reduce((a, u) => a + (ml.basis === "cash" ? u.cash : ml.basis === "assets" ? u.assets : u.principal), 0);
+  const targetOf = (bot) => {
+    if (!ml.enabled) return bot.funds;
+    let t = market * (bot.share || 0);
+    t = Math.max(t, ml.minFunds || 0);
+    if (ml.maxFunds) t = Math.min(t, ml.maxFunds);
+    return Math.round(t);
+  };
+  if (ml.enabled) log(`市場規模: ${Math.round(market).toLocaleString()}pt(人間 ${humans.length}人の${basisLabel}の合計)`);
+
   // BOT がまだいなければ作る
   for (const bot of CONFIG.bots) {
     if (data.users.some((u) => u.uid === bot.id)) continue;
     if (data.users.some((u) => u.name === bot.name)) { log(`名前「${bot.name}」は使用中のため BOT を作れません`); continue; }
-    if (dryRun) { log(`[DRY] BOT「${bot.name}」を作成(資金 ${bot.funds}pt)`); continue; }
-    if (await store.createBot(bot, Date.now())) log(`BOT「${bot.name}」を作成(資金 ${bot.funds}pt)`);
+    const funds = targetOf(bot);
+    if (dryRun) { log(`[DRY] BOT「${bot.name}」を作成(資金 ${funds.toLocaleString()}pt)`); continue; }
+    if (await store.createBot(bot, Date.now(), funds)) log(`BOT「${bot.name}」を作成(資金 ${funds.toLocaleString()}pt)`);
+  }
+
+  // 市場規模に合わせて BOT の資金を調整
+  if (ml.enabled) for (const bot of CONFIG.bots) {
+    const me = state.users.find((u) => u.uid === bot.id);
+    if (!me) continue;
+    const target = targetOf(bot), gap = target - me.assets;
+    if (Math.abs(gap) < target * (ml.tolerance ?? 0.1)) continue;
+    const delta = Math.round(gap * (ml.speed ?? 0.2));
+    const label = `${bot.name}: 資金調整 ${delta > 0 ? "+" : ""}${delta.toLocaleString()}pt(総資産 ${Math.round(me.assets).toLocaleString()} → 目標 ${target.toLocaleString()})`;
+    if (dryRun) { log("[DRY]", label); continue; }
+    try { const d = await store.adjustCash(bot, delta); if (d) log(label.replace(/[+-]?[\d,]+pt/, `${d > 0 ? "+" : ""}${d.toLocaleString()}pt`)); }
+    catch (e) { log(`${label} … 失敗: ${e.message}`); }
   }
 
   // 上場時刻を過ぎた株の上場処理
