@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOT の詳しい仕様 - 界隈市場</title>
+<link rel="stylesheet" href="style.css?v=20261203-5">
+<style>
+  .rules { max-width: 860px; margin: 16px auto; padding: 0 16px 40px; display: block; }
+  .rules section { background: #fff; border-radius: 10px; padding: 18px 22px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .rules h2 { font-size: 17px; margin: 0 0 10px; }
+  .rules h3 { font-size: 15px; margin: 14px 0 6px; }
+  .rules p, .rules li { line-height: 1.8; font-size: 15px; }
+  .rules ul, .rules ol { padding-left: 1.4em; margin: 6px 0; }
+  .rules .ex { background: #f4f5f7; border-radius: 8px; padding: 10px 14px; font-size: 14px; margin: 8px 0; line-height: 1.8; }
+  .rules table { margin: 6px 0; }
+  .rules td, .rules th { white-space: normal; font-size: 14px; vertical-align: top; }
+  .cfg { font-weight: 700; color: #1f5fb0; }
+  header a.back { color: #fff; text-decoration: none; border: 1px solid #6b7280; border-radius: 6px; padding: 6px 12px; }
+  #cfgNote { font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>界隈市場 BOT の詳しい仕様</h1>
+  <a class="back" href="rules.html">← ルール説明に戻る</a>
+</header>
+
+<main class="rules">
+
+<section>
+  <h2>BOT とは</h2>
+  <p>市場を盛り上げるために、名前が「BOT・」で始まる自動売買ユーザーがいます。人と同じルールで株を売買・予約します。</p>
+  <ul>
+    <li><strong>動くタイミング</strong>: 30分ごと(毎時7分・37分ごろ)。GitHub の混雑で数分〜数十分遅れることがあります。誰もサイトを開いていなくても動きます。</li>
+    <li><strong>毎回行動するとは限りません</strong>: BOT ごとに決まった確率で「今回は行動するか」を決めます(下の表の「行動確率」)。</li>
+    <li><strong>人と同じルール</strong>: 所持金の範囲でしか買えない、上場前は予約のみ、上場直後の売却禁止、配当の24時間ルールなど、すべて人と同じです。</li>
+    <li><strong>ボーナスは受け取りません</strong>。<strong>配当は受け取ります</strong>(株を持っていた成果なので)。</li>
+    <li><strong>ランキングには載りません</strong>。また「最近の取引」や取引履歴では、人の取引と同じく誰の取引かは表示されません。</li>
+    <li>上場時刻を過ぎた株の上場処理(予約の割当の確定)も、BOT が代わりに行います。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>BOT の顔ぶれと作戦</h2>
+  <table>
+    <thead><tr><th>BOT</th><th>作戦</th><th class="num">資金規模</th><th class="num">行動確率</th></tr></thead>
+    <tbody id="botTable">
+      <tr><td>BOT・順張り</td><td>値上がり中の株を買う</td><td class="num">市場規模の5%</td><td class="num">50%</td></tr>
+      <tr><td>BOT・逆張り</td><td>下がった株を拾う</td><td class="num">市場規模の5%</td><td class="num">40%</td></tr>
+      <tr><td>BOT・配当</td><td>配当狙いで長く持つ</td><td class="num">市場規模の5%</td><td class="num">20%</td></tr>
+      <tr><td>BOT・IPO</td><td>上場予定の株を予約する</td><td class="num">市場規模の5%</td><td class="num">50%</td></tr>
+      <tr><td>BOT・きまぐれ</td><td>小さくランダムに売買</td><td class="num">市場規模の2%</td><td class="num">60%</td></tr>
+      <tr><td>BOT・大口</td><td>まれに急騰・急落イベント</td><td class="num">市場規模の15%</td><td class="num">毎回判定</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" id="cfgNote"></p>
+
+  <h3>BOT・順張り</h3>
+  <ul>
+    <li><strong>買い</strong>: 前日比が +0.5% を超えている株のうち、上昇率の上位3銘柄から1つを選び、所持金の <span class="cfg" data-cfg="buy.momentum">5〜12%</span> で買います。</li>
+    <li><strong>売り</strong>: 持っている株の前日比が −2% を下回ったら「下落に転じた」として、または含み益が <span class="cfg" data-cfg="tp.momentum">25%</span> を超えたら「利益確定」として、その株の50〜100%を売ります。</li>
+  </ul>
+  <h3>BOT・逆張り</h3>
+  <ul>
+    <li><strong>買い</strong>: 先週比が −3% を下回っている株のうち、下落率の大きい3銘柄から1つを選び、所持金の <span class="cfg" data-cfg="buy.contrarian">5〜10%</span> で買います。</li>
+    <li><strong>売り</strong>: 含み益が <span class="cfg" data-cfg="tp.contrarian">12%</span> を超えたら「反発した」として全部売ります。</li>
+  </ul>
+  <h3>BOT・配当</h3>
+  <ul>
+    <li><strong>買い</strong>: 所持金が総資産の20%より多いときだけ、配当利回りの高い(同じなら時価総額の大きい)3銘柄から1つを選び、所持金の <span class="cfg" data-cfg="buy.dividend">8〜15%</span> で買います。</li>
+    <li><strong>売り</strong>: 基本的に売らず、長く持ち続けます。</li>
+  </ul>
+  <h3>BOT・IPO</h3>
+  <ul>
+    <li><strong>予約</strong>: まだ予約していない上場予定の株(上場まで1時間以上あるもの)から1つを選び、前払い額が所持金の <span class="cfg" data-cfg="buy.ipo">5〜10%</span> に収まる株数を予約します。</li>
+    <li><strong>売り</strong>: 売却が解禁された後、含み益が <span class="cfg" data-cfg="tp.ipo">15%</span> を超えたら全部売ります。</li>
+  </ul>
+  <h3>BOT・きまぐれ</h3>
+  <ul>
+    <li>行動するとき、半々の確率で「ランダムな株を所持金の <span class="cfg" data-cfg="buy.noise">2〜5%</span> で買う」か「持っている株から1つ選んで10〜50%を売る」をします。</li>
+  </ul>
+  <h3>BOT・大口(急騰・急落イベント)</h3>
+  <ul>
+    <li>ふだんは何もしません。30分ごとの実行のたびに <span class="cfg" data-cfg="whaleChance">0.7%</span> の確率でイベントが起きます(<span class="cfg" data-cfg="whaleFreq">およそ3日に1回</span>)。</li>
+    <li>イベントが起きると、半々の確率で次のどちらかをします。
+      <ul>
+        <li><strong>急騰</strong>: ランダムな株を、所持金の <span class="cfg" data-cfg="whaleBuy">40〜70%</span> で一気に買う</li>
+        <li><strong>急落</strong>: 持っている株のうち一番大きいものを一気に全部売る(売れる株がなければ急騰になります)</li>
+      </ul>
+    </li>
+    <li>大口の資金規模が大きいほど、イベントで株価が大きく動きます。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>BOT の資金と、一般ユーザーへの追随</h2>
+  <p>BOT の資金は、<strong>市場規模</strong>に合わせて自動で調整されます。</p>
+  <ul>
+    <li><strong>市場規模</strong> = <span class="cfg" data-cfg="basis">人間のユーザー全員の「元手」の合計</span><br>
+      元手 = 初期資金(10万pt + 登録時の上乗せ)+ これまでに受け取ったボーナス。BOT 自身の分は含みません。</li>
+    <li>各 BOT の<strong>目標の総資産</strong> = 市場規模 × 上の表の「資金規模」の割合(最低 <span class="cfg" data-cfg="minFunds">50,000pt</span><span data-cfg="maxFundsText"></span>)</li>
+  </ul>
+
+  <h3>何で増えて、何で増えないか</h3>
+  <table>
+    <thead><tr><th>一般ユーザーの資金が増えた理由</th><th>市場規模</th><th>BOT の資金</th></tr></thead>
+    <tbody>
+      <tr><td>週末ボーナス・キャンペーンボーナス</td><td>増える</td><td>追随して増える</td></tr>
+      <tr><td>新しいユーザーの登録</td><td>増える(その人の初期資金の分)</td><td>追随して増える</td></tr>
+      <tr><td>配当</td><td>増えない</td><td>変わらない</td></tr>
+      <tr><td>売買のもうけ・株価の上昇</td><td>増えない</td><td>変わらない</td></tr>
+    </tbody>
+  </table>
+  <p>配当や売買のもうけは「元手」ではなく「収支」なので、市場規模には数えません。もし数えると「BOT が買う → 株価が上がる → 人の資産が増える → BOT の資金が増える → さらに買う…」という膨張の連鎖が起きてしまうためです。</p>
+
+  <h3>追いつき方</h3>
+  <ol>
+    <li>30分ごとの実行のたびに、BOT の総資産(所持金 + 持ち株を全部売った額 + 予約の前払い)を目標額と比べます。</li>
+    <li>ずれが目標額の <span class="cfg" data-cfg="tolerance">10%</span> 未満なら、何もしません。</li>
+    <li><span class="cfg" data-cfg="tolerance">10%</span> 以上ずれていたら、ずれの <span class="cfg" data-cfg="speed">20%</span> 分だけ所持金を補充します(多すぎる場合は所持金から回収)。</li>
+  </ol>
+  <p>急に増減せず、数回の実行(1〜数時間)をかけて目標に近づきます。目標ぴったりではなく、目標の ±<span class="cfg" data-cfg="tolerance">10%</span> の範囲に落ち着きます。</p>
+
+  <div class="ex">
+    <strong>例</strong>: 人間10人の元手の合計が200万pt、BOT・大口(15%)の目標が30万ptのとき<br>
+    → 週末ボーナスで全員に3万ptずつ配られると、市場規模は230万pt、大口の目標は34.5万ptに<br>
+    → 大口の総資産が30万ptのままなら、ずれは4.5万pt(目標の10% = 3.45万ptより大きい)なので補充開始<br>
+    → 1回目 +9,000pt、2回目 +7,200pt … ずれが10%未満になったところで止まる<br>
+    つまり、ボーナスの1時間ほど後に BOT の資金も増えます。
+  </div>
+
+  <h3>BOT 自身のもうけ・損</h3>
+  <ul>
+    <li>BOT が配当や売買で<strong>もうけて</strong>総資産が目標を10%以上上回ると、上回った分は<strong>所持金から</strong>少しずつ回収されます(持ち株を売らせることはありません)。</li>
+    <li>売買で<strong>損をして</strong>目標を下回ると、補充されます。</li>
+  </ul>
+</section>
+
+<p style="text-align:center"><a href="rules.html">← ルール説明に戻る</a></p>
+</main>
+
+<script>
+// bot/config.js を読み込んで、このページの数値を最新の設定に合わせる(読めないときは上に書いた初期値のまま)
+(async () => {
+  const pct = (x) => `${+(x * 100).toFixed(2)}%`;
+  const range = (r) => `${+(r[0] * 100).toFixed(1)}〜${+(r[1] * 100).toFixed(1)}%`;
+  try {
+    const res = await fetch("bot/config.js", { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const module = { exports: {} };
+    new Function("module", "exports", await res.text())(module, module.exports);
+    const c = module.exports;
+    const ml = c.marketLink || {};
+    const set = (k, v) => document.querySelectorAll(`[data-cfg="${k}"]`).forEach((e) => (e.textContent = v));
+    for (const k of Object.keys(c.buyShare || {})) set("buy." + k, range(c.buyShare[k]));
+    for (const k of Object.keys(c.takeProfit || {})) set("tp." + k, pct(c.takeProfit[k]));
+    set("whaleChance", pct(c.whaleChance));
+    const runs = c.whaleChance > 0 ? 1 / c.whaleChance : Infinity;
+    set("whaleFreq", isFinite(runs) ? `およそ${+(runs / 48).toFixed(1)}日に1回` : "起きません");
+    set("whaleBuy", range(c.whaleBuyShare));
+    set("tolerance", pct(ml.tolerance ?? 0.1));
+    set("speed", pct(ml.speed ?? 0.2));
+    set("minFunds", `${(ml.minFunds || 0).toLocaleString()}pt`);
+    set("maxFundsText", ml.maxFunds ? `、最大 ${ml.maxFunds.toLocaleString()}pt` : "");
+    set("basis", { principal: "人間のユーザー全員の「元手」の合計", assets: "人間のユーザー全員の総資産の合計", cash: "人間のユーザー全員の所持金の合計" }[ml.basis] || "人間のユーザー全員の「元手」の合計");
+    const desc = { momentum: "値上がり中の株を買う", contrarian: "下がった株を拾う", dividend: "配当狙いで長く持つ", ipo: "上場予定の株を予約する", noise: "小さくランダムに売買", whale: "まれに急騰・急落イベント" };
+    document.getElementById("botTable").innerHTML = c.bots.map((b) => `<tr><td>${b.name}</td><td>${desc[b.strategy] || b.strategy}</td>
+      <td class="num">${ml.enabled ? `市場規模の${pct(b.share || 0)}` : `${b.funds.toLocaleString()}pt(固定)`}</td>
+      <td class="num">${b.strategy === "whale" ? "毎回判定" : pct(b.actChance)}</td></tr>`).join("");
+    document.getElementById("cfgNote").textContent = "※ 数値は現在の設定(bot/config.js)から読み込んで表示しています。";
+  } catch (e) {
+    document.getElementById("cfgNote").textContent = "※ 設定ファイルを読み込めなかったため、初期設定の数値で表示しています。";
+  }
+})();
+</script>
+</body>
+</html>

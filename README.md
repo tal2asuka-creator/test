@@ -77,6 +77,7 @@ Firebase コンソールの Firestore で `users` `stocks` `trades` コレクシ
 - `bot/run.js`, `bot/config.js`, `bot/package.json` … BOT のプログラムと設定(GitHub Actions で実行)
 - `.github/workflows/bot.yml` … BOT を30分ごとに実行する設定
 - `ranking.html`, `ranking.js` … ランキングページ(右上の「ランキング」から開く)
+- `bots.html` … BOT の詳しい仕様(ルール説明の BOT の項目から別タブで開く。数値は bot/config.js から読み込んで表示)
 - `rules.html` … ルール説明ページ(右上の「ルール説明」から開く。文章はこのファイルを直接編集)
 - `style.css` … デザイン
 - `app.js` … 画面の動作
